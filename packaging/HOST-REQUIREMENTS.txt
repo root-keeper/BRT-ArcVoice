@@ -1,0 +1,41 @@
+BRT ArcVoice 3.0.0 host requirements
+====================================
+
+The packages bundle CPython 3.14.10, PySide6 Essentials, OpenVINO Runtime,
+OpenVINO GenAI and the other Linux dependencies locked in uv.lock.
+They do not bundle model weights, compilation caches, GPU drivers, or a
+desktop session.
+
+Install the matching package on the system that will run it:
+
+- brt-arcvoice_*_debian-13_amd64.deb on Debian 13 Trixie
+- brt-arcvoice_*_debian-14_amd64.deb on the Debian testing Forky snapshot
+  used by BRT-Build. Debian 14 is not a stable release.
+- brt-arcvoice-*-fedora-45.x86_64.rpm on Fedora 45
+- the portable tar.gz on another glibc system that provides the same
+  libraries. It is not an installation and it does not register shortcuts.
+
+GPU inference needs a host kernel driver, access to the render node, and an
+Intel OpenCL compute runtime compatible with the card and with OpenVINO
+2026.4. On Debian that runtime is commonly intel-opencl-icd. Those pieces
+stay on the operating system. A successful package build does not show that
+GPU inference works.
+
+Audio capture uses a running PipeWire session and WirePlumber. pw-record,
+pw-play and pactl come from the declared pipewire and pulseaudio packages.
+Clipboard copy uses wl-copy. Auto-paste additionally needs write access to
+/dev/uinput. Without that access the application keeps copy-only mode. This
+package does not install udev rules or change device permissions.
+
+KDE Plasma Wayland integration is opt-in. After installation, run:
+
+    /usr/lib/brt-arcvoice/kde-setup.sh
+
+That script registers the user shortcut Ctrl+Alt+S and a user autostart
+entry. Package installation does not run it and does not run install_linux.sh.
+Removing the package does not delete ~/.config/arcvoice or
+~/.local/share/arcvoice.
+
+The project license has not been selected. Third-party licenses remain inside
+each bundled distribution's dist-info directory. Model licenses are separate
+and no model weights are included.

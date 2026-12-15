@@ -1,0 +1,165 @@
+# BRT-Build configuration for ArcVoice V3 Linux packages.
+# The stage tree is produced by packaging/build_linux.sh.
+# install_linux.sh is not a package maintainer script.
+
+name: brt-arcvoice
+version: "3.0.0"
+description: Local speech-to-text for KDE Plasma on an Intel GPU.
+homepage: https://github.com/root-keeper/BRT-ArcVoice
+maintainer: ByReT (FqU) <350175143+root-keeper@users.noreply.github.com>
+
+architectures:
+  - x86-64
+
+build:
+  linux:
+    packages:
+      apt:
+        - curl
+        - ca-certificates
+        - xz-utils
+        - libgl1
+        - libegl1
+        - libwayland-client0
+        - libwayland-cursor0
+        - libxkbcommon0
+        - libxkbcommon-x11-0
+        - libxcb-cursor0
+        - libffi8
+        - libatomic1
+        - libpng16-16t64
+        - libzstd1
+        - ocl-icd-libopencl1
+        - libxcb1
+        - libx11-6
+        - libfontconfig1
+        - libfreetype6
+        - libglib2.0-0t64
+        - libglib2.0-bin
+        - libdbus-1-3
+        - zlib1g
+        - libstdc++6
+        - libgcc-s1
+        - pipewire-bin
+        - pipewire-pulse
+        - pulseaudio-utils
+        - wl-clipboard
+        - desktop-file-utils
+        - libnotify-bin
+        - libkf6config-bin
+        - libkf6service-bin
+      dnf:
+        - curl
+        - ca-certificates
+        - xz
+        - mesa-libGL
+        - mesa-libEGL
+        - libwayland-client
+        - libwayland-cursor
+        - libxkbcommon
+        - libxkbcommon-x11
+        - xcb-util-cursor
+        - libffi
+        - libatomic
+        - libpng
+        - libzstd
+        - ocl-icd
+        - libxcb
+        - libX11
+        - fontconfig
+        - freetype
+        - glib2
+        - dbus-libs
+        - zlib
+        - libstdc++
+        - libgcc
+        - pipewire-utils
+        - pipewire-pulseaudio
+        - pulseaudio-utils
+        - wl-clipboard
+        - desktop-file-utils
+        - libnotify
+        - kf6-kconfig
+        - kf6-kservice
+    command: bash packaging/build_linux.sh
+
+package:
+  summary: Local speech-to-text for KDE Plasma on an Intel GPU
+  section: sound
+  kind: gui
+  binary_name: arc-voice
+  stage: packaging/stage
+  dependencies:
+    auto: false
+    deb:
+      - libgl1
+      - libegl1
+      - libwayland-client0
+      - libwayland-cursor0
+      - libxkbcommon0
+      - libxkbcommon-x11-0
+      - libxcb-cursor0
+      - libffi8
+      - libatomic1
+      - libpng16-16t64
+      - libzstd1
+      - ocl-icd-libopencl1
+      - libxcb1
+      - libx11-6
+      - libfontconfig1
+      - libfreetype6
+      - libglib2.0-0t64
+      - libglib2.0-bin
+      - libdbus-1-3
+      - zlib1g
+      - libstdc++6
+      - libgcc-s1
+      - libc6
+      - pipewire-bin
+      - pipewire-pulse
+      - pulseaudio-utils
+      - wl-clipboard
+      - desktop-file-utils
+      - libnotify-bin
+      - libkf6config-bin
+      - libkf6service-bin
+      - ca-certificates
+    rpm:
+      - mesa-libGL
+      - mesa-libEGL
+      - libwayland-client
+      - libwayland-cursor
+      - libxkbcommon
+      - libxkbcommon-x11
+      - xcb-util-cursor
+      - libffi
+      - libatomic
+      - libpng
+      - libzstd
+      - ocl-icd
+      - libxcb
+      - libX11
+      - fontconfig
+      - freetype
+      - glib2
+      - dbus-libs
+      - zlib
+      - libstdc++
+      - libgcc
+      - glibc
+      - pipewire-utils
+      - pipewire-pulseaudio
+      - pulseaudio-utils
+      - wl-clipboard
+      - desktop-file-utils
+      - libnotify
+      - kf6-kconfig
+      - kf6-kservice
+      - ca-certificates
+
+verify:
+  run: true
+  command:
+    - /usr/lib/brt-arcvoice/runtime/bin/python3.14
+    - /usr/lib/brt-arcvoice/packaging_check.py
+  expect_stdout: packaging-import-ok

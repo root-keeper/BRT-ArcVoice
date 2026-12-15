@@ -20,6 +20,8 @@ config_v3.json
 /.cache/
 /dist/
 /build/
+/packaging/stage/
+/packaging/work/
 *.exe
 .env
 .env.*

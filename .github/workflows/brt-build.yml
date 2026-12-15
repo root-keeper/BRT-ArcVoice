@@ -1,0 +1,104 @@
+# Packages ArcVoice with BRT-Build.
+# Publish stays off. A draft release is created by hand, not by this workflow.
+# Windows is omitted: the historical Windows scripts are not ArcVoice V3.
+
+name: BRT™ Build
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    tags:
+      - "v[0-9]*"
+
+permissions:
+  contents: read
+
+jobs:
+  debian-13:
+    name: Debian 13 DEB
+    permissions:
+      contents: write
+    uses: root-keeper/BRT-Build/.github/workflows/reusable-build.yml@v1
+    with:
+      config: brt-build.yml
+      deb: true
+      rpm: false
+      appimage: false
+      windows: false
+      arch: x86-64
+      linux_env: debian-13
+      publish: false
+      artifact_prefix: debian13
+
+  debian-14:
+    name: Debian 14 DEB
+    permissions:
+      contents: write
+    uses: root-keeper/BRT-Build/.github/workflows/reusable-build.yml@v1
+    with:
+      config: brt-build.yml
+      deb: true
+      rpm: false
+      appimage: false
+      windows: false
+      arch: x86-64
+      linux_env: debian-14
+      publish: false
+      artifact_prefix: debian14
+
+  fedora-45:
+    name: Fedora 45 RPM
+    permissions:
+      contents: write
+    uses: root-keeper/BRT-Build/.github/workflows/reusable-build.yml@v1
+    with:
+      config: brt-build.yml
+      deb: false
+      rpm: true
+      appimage: false
+      windows: false
+      arch: x86-64
+      linux_env: fedora-45
+      publish: false
+      artifact_prefix: fedora45
+
+  portable:
+    name: Portable Linux archive
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    container:
+      image: debian@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
+    steps:
+      - name: Install build tools
+        run: |
+          set -euo pipefail
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            bash ca-certificates curl xz-utils python3 binutils \
+            libgl1 libegl1 libwayland-client0 libwayland-cursor0 libxkbcommon0 \
+            libxkbcommon-x11-0 libxcb-cursor0 libxcb1 libx11-6 libfontconfig1 \
+            libfreetype6 libglib2.0-0t64 libdbus-1-3 zlib1g libstdc++6 libgcc-s1 \
+            libffi8 libatomic1 libpng16-16t64 libzstd1 ocl-icd-libopencl1
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the portable archive
+        run: bash packaging/build_linux.sh
+
+      - name: Record the checksum
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum brt-arcvoice-*-linux-x86_64.tar.gz > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+
+      - name: Upload the portable archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: portable-linux-x86_64
+          path: dist/
+          if-no-files-found: error
