@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 ArcVoice Linux V3 (Wayland / KDE Plasma 6)
-Local Push-to-Talk Speech-to-Text powered by OpenVINO GenAI (ASRPipeline) on Intel Arc B580.
+Local Push-to-Talk Speech-to-Text powered by OpenVINO GenAI (ASRPipeline) on Intel GPU.
 Uses Whisper Large-v3 Turbo (FP16) strictly on Intel Arc GPU (no CPU fallback).
 """
 
@@ -25,7 +25,7 @@ import numpy as np
 import openvino as ov
 import openvino_genai
 from PySide6.QtCore import QObject, QSocketNotifier, Qt, Signal
-from PySide6.QtGui import QAction, QIcon
+from PySide6.QtGui import QAction, QActionGroup, QIcon
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QMainWindow,
     QMenu,
     QPushButton,
@@ -53,10 +54,22 @@ SOCK_PATH = RUNTIME_DIR / "arc_voice.sock"
 LOCK_PATH = RUNTIME_DIR / "arc_voice.lock"
 AUTOSTART_DESKTOP = Path.home() / ".config" / "autostart" / "arc-voice.desktop"
 
-MODEL_LABEL = "Whisper Large-v3 Turbo (FP16)"
-MODEL_SHORT = "Whisper-Turbo"
-MODEL_PATH = BASE_DIR / "models" / "whisper-large-v3-turbo-fp16-ov"
-CACHE_DIR = BASE_DIR / "cache_linux"
+MODELS = {
+    "qwen3": {
+        "label": "Qwen3-ASR 1.7B (INT8)",
+        "short": "Qwen3-1.7B",
+        "path": BASE_DIR / "models" / "qwen3-asr-1.7b-int8-ov",
+        "cache_dir": BASE_DIR / "cache_linux_qwen3_asr",
+        "default_type": "qwen3_asr",
+    },
+    "whisper": {
+        "label": "Whisper Large-v3 Turbo (FP16)",
+        "short": "Whisper-Turbo",
+        "path": BASE_DIR / "models" / "whisper-large-v3-turbo-fp16-ov",
+        "cache_dir": BASE_DIR / "cache_linux",
+        "default_type": "whisper",
+    },
+}
 
 DEVICE = "GPU"
 SAMPLE_RATE = 16000
@@ -64,6 +77,7 @@ MIN_DURATION_SEC = 0.3
 MIN_RMS_THRESHOLD = 0.002
 WHISPER_LANGUAGE = "<|ru|>"
 WHISPER_TASK = "transcribe"
+QWEN_MAX_NEW_TOKENS = 512
 
 # Linux uinput constants
 EV_SYN = 0x00
@@ -126,18 +140,39 @@ def get_process_vram_mb() -> float:
     return best_mb
 
 
+def default_model_key() -> str:
+    if MODELS["qwen3"]["path"].exists():
+        return "qwen3"
+    if MODELS["whisper"]["path"].exists():
+        return "whisper"
+    return "qwen3"
+
+
 def load_settings() -> dict:
+    fallback_key = default_model_key()
     settings = {
+        "model_key": fallback_key,
         "paste_mode": "ctrl_v",
+        "qwen_language": "Russian",
+        "qwen_context": "",
     }
     if not CONFIG_PATH.exists():
         return settings
     try:
         raw = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
         if isinstance(raw, dict):
+            mk = raw.get("model_key")
+            if mk in MODELS and MODELS[mk]["path"].exists():
+                settings["model_key"] = mk
             pm = raw.get("paste_mode")
             if pm in ("ctrl_v", "ctrl_shift_v", "copy_only"):
                 settings["paste_mode"] = pm
+            ql = raw.get("qwen_language")
+            if ql in ("Russian", "English", ""):
+                settings["qwen_language"] = ql
+            qc = raw.get("qwen_context")
+            if isinstance(qc, str):
+                settings["qwen_context"] = qc
     except Exception as e:
         log(f"Settings load warning: {e}")
     return settings
@@ -382,9 +417,15 @@ class ArcVoiceApp(QMainWindow):
         self.bridge.quit_requested.connect(lambda: self.quit_app(reason="ipc"))
 
         settings = load_settings()
+        self.active_model_key: str = settings["model_key"]
         self.active_device: str = DEVICE
         self.paste_mode: str = settings["paste_mode"]  # "ctrl_v", "ctrl_shift_v", "copy_only"
+        self.qwen_language: str = settings["qwen_language"]
+        self.qwen_context: str = settings["qwen_context"]
 
+        self.tray_model_actions = {}
+        self._syncing_ui = False
+        self.processing = False
         self.is_ready = False
         self.is_loading_model = False
         self.is_recording = False
@@ -416,15 +457,16 @@ class ArcVoiceApp(QMainWindow):
         self._init_ui()
         self._init_tray()
         self._start_ipc_server()
-        self._start_model_load()
+        self._start_model_load(self.active_model_key)
 
     def _init_ui(self) -> None:
-        self.setWindowTitle("ArcVoice Linux (Wayland)")
+        self.setWindowTitle("ArcVoice Linux V3 (Wayland)")
         self.setWindowIcon(self.icon_ready)
-        self.setFixedSize(500, 440)
+        self.setFixedSize(520, 560)
 
         self.setStyleSheet("""
-            QMainWindow, QWidget#root {
+            QLineEdit,
+    QMainWindow, QWidget#root {
                 background-color: #1e1e2e;
                 color: #cdd6f4;
                 font-family: 'Noto Sans', 'Segoe UI', sans-serif;
@@ -459,7 +501,7 @@ class ArcVoiceApp(QMainWindow):
                 color: #cdd6f4;
                 font-size: 12px;
             }
-            QComboBox {
+            QComboBox, QLineEdit {
                 background-color: #313244;
                 color: #cdd6f4;
                 border: 1px solid #45475a;
@@ -467,8 +509,12 @@ class ArcVoiceApp(QMainWindow):
                 padding: 5px 10px;
                 font-size: 12px;
             }
-            QComboBox:focus {
+            QLineEdit:focus, QComboBox:focus {
                 border: 1px solid #cba6f7;
+            }
+            QComboBox:disabled, QLineEdit:disabled {
+                color: #6c7086;
+                background-color: #26263b;
             }
             QCheckBox {
                 color: #cdd6f4;
@@ -513,13 +559,12 @@ class ArcVoiceApp(QMainWindow):
         layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(10)
 
-        title = QLabel("ArcVoice Linux")
+        title = QLabel("ArcVoice Linux V3")
         title.setObjectName("title")
         layout.addWidget(title)
 
-        sub = QLabel(f"Локальный голосовой ввод {MODEL_LABEL} (Intel Arc B580 · PipeWire · Wayland)")
+        sub = QLabel("Локальный голосовой ввод на Intel GPU (OpenVINO ASRPipeline + PipeWire + Wayland)")
         sub.setObjectName("subtitle")
-        sub.setWordWrap(True)
         layout.addWidget(sub)
 
         card = QFrame()
@@ -528,7 +573,7 @@ class ArcVoiceApp(QMainWindow):
         card_layout.setContentsMargins(14, 12, 14, 12)
         card_layout.setSpacing(6)
 
-        self.lbl_status = QLabel("● Загрузка модели на Intel Arc B580...")
+        self.lbl_status = QLabel("● Загрузка модели на Intel GPU...")
         self.lbl_status.setObjectName("status")
         self.lbl_status.setStyleSheet("color: #f9e2af;")
         card_layout.addWidget(self.lbl_status)
@@ -552,14 +597,63 @@ class ArcVoiceApp(QMainWindow):
         self.lbl_transcript = QLabel("Последняя фраза появится здесь...")
         self.lbl_transcript.setObjectName("transcript")
         self.lbl_transcript.setWordWrap(True)
-        self.lbl_transcript.setMinimumHeight(76)
+        self.lbl_transcript.setMinimumHeight(64)
         self.lbl_transcript.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         layout.addWidget(self.lbl_transcript)
+
+        model_row = QHBoxLayout()
+        model_lbl = QLabel("Модель ASR:")
+        model_lbl.setObjectName("meta")
+        model_lbl.setMinimumWidth(135)
+        self.cmb_model = QComboBox()
+        for key, spec in MODELS.items():
+            exists = spec["path"].exists()
+            label = spec["label"] if exists else f"{spec['label']} (не найдена)"
+            self.cmb_model.addItem(label, key)
+            item = self.cmb_model.model().item(self.cmb_model.count() - 1)
+            if item is not None:
+                item.setEnabled(exists)
+        idx_model = self.cmb_model.findData(self.active_model_key)
+        if idx_model >= 0:
+            self.cmb_model.setCurrentIndex(idx_model)
+        self.cmb_model.currentIndexChanged.connect(self._on_model_combo_changed)
+        model_row.addWidget(model_lbl)
+        model_row.addWidget(self.cmb_model, 1)
+        layout.addLayout(model_row)
+
+        lang_row = QHBoxLayout()
+        lang_lbl = QLabel("Язык:")
+        lang_lbl.setObjectName("meta")
+        lang_lbl.setMinimumWidth(135)
+        self.cmb_lang = QComboBox()
+        self.cmb_lang.addItem("Русский (принудительно)", "Russian")
+        self.cmb_lang.addItem("English", "English")
+        self.cmb_lang.addItem("Автоопределение", "")
+        idx_lang = self.cmb_lang.findData(self.qwen_language)
+        if idx_lang >= 0:
+            self.cmb_lang.setCurrentIndex(idx_lang)
+        self.cmb_lang.currentIndexChanged.connect(self._on_qwen_lang_changed)
+        lang_row.addWidget(lang_lbl)
+        lang_row.addWidget(self.cmb_lang, 1)
+        layout.addLayout(lang_row)
+
+        ctx_row = QHBoxLayout()
+        ctx_lbl = QLabel("Контекст / термины:")
+        ctx_lbl.setObjectName("meta")
+        ctx_lbl.setMinimumWidth(135)
+        self.edt_context = QLineEdit()
+        self.edt_context.setPlaceholderText("OpenVINO, GPU, PipeWire, Wayland, Git...")
+        self.edt_context.setClearButtonEnabled(True)
+        self.edt_context.setText(self.qwen_context)
+        self.edt_context.textChanged.connect(self._on_qwen_context_changed)
+        ctx_row.addWidget(ctx_lbl)
+        ctx_row.addWidget(self.edt_context, 1)
+        layout.addLayout(ctx_row)
 
         mode_row = QHBoxLayout()
         mode_lbl = QLabel("После распознавания:")
         mode_lbl.setObjectName("meta")
-        mode_lbl.setMinimumWidth(140)
+        mode_lbl.setMinimumWidth(135)
         self.cmb_paste = QComboBox()
         self.cmb_paste.addItem("Скопировать + вставить (Ctrl+V)", "ctrl_v")
         self.cmb_paste.addItem("Скопировать + вставить в терминал (Ctrl+Shift+V)", "ctrl_shift_v")
@@ -571,6 +665,8 @@ class ArcVoiceApp(QMainWindow):
         mode_row.addWidget(mode_lbl)
         mode_row.addWidget(self.cmb_paste, 1)
         layout.addLayout(mode_row)
+
+        self._sync_qwen_controls_enabled(self.active_model_key)
 
         self.chk_autostart = QCheckBox("Запускать автоматически при входе в KDE Plasma")
         self.chk_autostart.setChecked(AUTOSTART_DESKTOP.exists())
@@ -587,7 +683,7 @@ class ArcVoiceApp(QMainWindow):
 
         btn_quit = QPushButton("Выход")
         btn_quit.setObjectName("danger")
-        btn_quit.clicked.connect(lambda: self.quit_app(reason="ui"))
+        btn_quit.clicked.connect(self.quit_app)
 
         btn_row.addWidget(self.btn_toggle)
         btn_row.addStretch(1)
@@ -597,18 +693,33 @@ class ArcVoiceApp(QMainWindow):
 
     def _init_tray(self) -> None:
         self.tray = QSystemTrayIcon(self.icon_ready, self)
-        self.tray.setToolTip("ArcVoice Linux — загрузка...")
+        self.tray.setToolTip("ArcVoice Linux V3 — загрузка...")
 
         self.tray_menu = QMenu(self)
         act_show = QAction("Открыть окно", self)
         act_show.triggered.connect(self.show_and_raise)
         act_toggle = QAction("Запись / Стоп (Ctrl+Alt+S)", self)
         act_toggle.triggered.connect(self.on_hotkey_toggle)
+
+        self.model_menu = QMenu("Модель ASR", self.tray_menu)
+        self.tray_model_group = QActionGroup(self)
+        self.tray_model_group.setExclusive(True)
+        for key, spec in MODELS.items():
+            act = QAction(spec["label"], self)
+            act.setCheckable(True)
+            act.setEnabled(spec["path"].exists())
+            act.setChecked(key == self.active_model_key)
+            act.triggered.connect(lambda checked=False, mk=key: self._request_model_switch(mk))
+            self.tray_model_group.addAction(act)
+            self.model_menu.addAction(act)
+            self.tray_model_actions[key] = act
+
         act_quit = QAction("Выход", self)
-        act_quit.triggered.connect(lambda: self.quit_app(reason="tray"))
+        act_quit.triggered.connect(self.quit_app)
 
         self.tray_menu.addAction(act_show)
         self.tray_menu.addAction(act_toggle)
+        self.tray_menu.addMenu(self.model_menu)
         self.tray_menu.addSeparator()
         self.tray_menu.addAction(act_quit)
 
@@ -632,15 +743,73 @@ class ArcVoiceApp(QMainWindow):
         event.ignore()
         self.hide()
 
-    def _save_current_settings(self) -> None:
-        save_settings({"paste_mode": self.paste_mode})
+    def _save_current_settings(self, model_key: str | None = None) -> None:
+        save_settings(
+            {
+                "model_key": model_key or self.active_model_key,
+                "paste_mode": self.paste_mode,
+                "qwen_language": self.qwen_language,
+                "qwen_context": self.qwen_context,
+            }
+        )
+
+    def _sync_qwen_controls_enabled(self, model_key: str) -> None:
+        is_qwen = model_key == "qwen3"
+        self.cmb_lang.setEnabled(True)
+        self.edt_context.setEnabled(is_qwen)
+
+    def _sync_model_selectors(self, model_key: str) -> None:
+        self._syncing_ui = True
+        try:
+            idx = self.cmb_model.findData(model_key)
+            if idx >= 0:
+                self.cmb_model.setCurrentIndex(idx)
+            act = self.tray_model_actions.get(model_key)
+            if act is not None:
+                act.setChecked(True)
+            self._sync_qwen_controls_enabled(model_key)
+        finally:
+            self._syncing_ui = False
 
     def _on_paste_mode_changed(self) -> None:
         self.paste_mode = self.cmb_paste.currentData()
         self._save_current_settings()
 
+    def _on_qwen_lang_changed(self) -> None:
+        self.qwen_language = self.cmb_lang.currentData()
+        self._save_current_settings()
+
+    def _on_qwen_context_changed(self, text: str) -> None:
+        self.qwen_context = text
+        self._save_current_settings()
+
+    def _on_model_combo_changed(self) -> None:
+        if self._syncing_ui:
+            return
+        model_key = self.cmb_model.currentData()
+        if model_key:
+            self._request_model_switch(model_key)
+
+    def _request_model_switch(self, model_key: str) -> None:
+        if model_key not in MODELS or not MODELS[model_key]["path"].exists():
+            self._sync_model_selectors(self.active_model_key)
+            play_chime("error")
+            return
+        if self.processing or self.is_recording or self.is_loading_model:
+            self._sync_model_selectors(self.active_model_key)
+            play_chime("error")
+            return
+        if model_key == self.active_model_key and self.pipe is not None:
+            self._sync_model_selectors(model_key)
+            return
+
+        self._save_current_settings(model_key=model_key)
+        self._sync_model_selectors(model_key)
+        self._start_model_load(model_key)
+
     def _ready_status_text(self) -> str:
-        return f"● Готов: {MODEL_SHORT} ({self.active_device})"
+        short_name = MODELS[self.active_model_key]["short"]
+        return f"● Готов: {short_name} ({self.active_device})"
 
     def _toggle_autostart(self, enabled: bool) -> None:
         try:
@@ -650,7 +819,7 @@ class ArcVoiceApp(QMainWindow):
                     "[Desktop Entry]\n"
                     "Type=Application\n"
                     "Name=ArcVoice Linux\n"
-                    "Comment=Local Whisper Speech-to-Text on Intel Arc B580\n"
+                    "Comment=Local Whisper Speech-to-Text on Intel GPU\n"
                     f'Exec=/bin/bash "{BASE_DIR / "launch_linux.sh"}" --minimized\n'
                     f"Icon={ICON_READY_PATH}\n"
                     "Terminal=false\n"
@@ -680,12 +849,16 @@ class ArcVoiceApp(QMainWindow):
 
     def _on_model_load_started(self) -> None:
         self.btn_toggle.setEnabled(False)
+        self.model_menu.setEnabled(False)
+        self.cmb_model.setEnabled(False)
 
     def _on_model_load_finished(self, success: bool) -> None:
         self.btn_toggle.setEnabled(success)
+        self.model_menu.setEnabled(True)
+        self.cmb_model.setEnabled(True)
 
     def _on_transcript_ready(self, text: str, elapsed: float) -> None:
-        self.lbl_transcript.setText(f"[{elapsed:.2f}s · {MODEL_SHORT}] {text}")
+        self.lbl_transcript.setText(f"[{elapsed:.2f}s · {MODELS[self.active_model_key]['short']}] {text}")
 
     def _on_mic_changed(self, name: str) -> None:
         self.lbl_mic.setText(f"Микрофон: {name}")
@@ -714,9 +887,10 @@ class ArcVoiceApp(QMainWindow):
             self._worker_threads.add(t)
             t.start()
 
-    def _start_model_load(self) -> None:
+    def _start_model_load(self, model_key) -> None:
         if not self.running:
             return
+        self.active_model_key = model_key
         self.is_loading_model = True
         self.is_ready = False
         self.bridge.model_load_started.emit()
@@ -724,6 +898,9 @@ class ArcVoiceApp(QMainWindow):
         self._load_thread.start()
 
     def _load_model_worker(self) -> None:
+        spec = MODELS[self.active_model_key]
+        model_path = spec["path"]
+        cache_dir = spec["cache_dir"]
         success = False
 
         if not self.running:
@@ -735,41 +912,43 @@ class ArcVoiceApp(QMainWindow):
             try:
                 if not self.running:
                     return
-                if not MODEL_PATH.exists():
-                    raise FileNotFoundError(f"Модель не найдена: {MODEL_PATH}")
+                if not model_path.exists():
+                    raise FileNotFoundError(f"Модель не найдена: {model_path}")
 
                 with self.pipe_lock:
                     if self.pipe is not None:
                         self.is_ready = False
+                        before = get_process_vram_mb()
                         self.pipe = None
                         gc.collect()
+                        log(f"Unload VRAM {before:.1f} -> {get_process_vram_mb():.1f} MiB")
 
-                CACHE_DIR.mkdir(parents=True, exist_ok=True)
-                has_cache = any(CACHE_DIR.iterdir())
+                cache_dir.mkdir(parents=True, exist_ok=True)
+                has_cache = any(cache_dir.iterdir())
                 if self.running:
                     if has_cache:
                         self.bridge.status_changed.emit(
-                            f"● Загрузка {MODEL_SHORT} на Intel Arc B580...",
+                            f"● Загрузка {MODELS[self.active_model_key]['short']} на Intel GPU...",
                             "#f9e2af",
                         )
                     else:
                         self.bridge.status_changed.emit(
-                            f"● Первый запуск {MODEL_SHORT}: компиляция шейдеров Arc B580...",
+                            f"● Первый запуск {MODELS[self.active_model_key]['short']}: компиляция шейдеров GPU...",
                             "#f9e2af",
                         )
 
                 core = ov.Core()
                 devices = core.available_devices
-                if DEVICE not in devices:
+                if not any(d.split(".")[0] == DEVICE for d in devices):
                     raise RuntimeError(
                         f"Intel Arc GPU не обнаружен в OpenVINO (доступны: {devices}). Fallback на CPU запрещён."
                     )
 
                 gpu_name = core.get_property(DEVICE, "FULL_DEVICE_NAME")
                 pipe = openvino_genai.ASRPipeline(
-                    str(MODEL_PATH),
+                    str(model_path),
                     DEVICE,
-                    CACHE_DIR=str(CACHE_DIR),
+                    CACHE_DIR=str(cache_dir),
                 )
 
                 if not self.running:
@@ -793,11 +972,11 @@ class ArcVoiceApp(QMainWindow):
                 gpu_info = f"{gpu_name} · VRAM: {vram_mb / 1024:.2f} ГБ" if vram_mb > 0 else gpu_name
                 self.bridge.gpu_changed.emit(gpu_info)
                 log(
-                    f"Model whisper loaded on {DEVICE} ({gpu_name}) "
+                    f"Model {self.active_model_key} loaded on {DEVICE} ({gpu_name}) "
                     f"in {elapsed:.2f}s | resident VRAM: {vram_mb:.1f} MB"
                 )
                 self.bridge.status_changed.emit(
-                    f"● Готов: {MODEL_SHORT} ({elapsed:.1f}s, {DEVICE})",
+                    f"● Готов: {MODELS[self.active_model_key]['short']} ({elapsed:.1f}s, {DEVICE})",
                     "#a6e3a1",
                 )
                 success = True
@@ -806,7 +985,7 @@ class ArcVoiceApp(QMainWindow):
                 with self.pipe_lock:
                     self.pipe = None
                     self.is_ready = False
-                log(f"Model load error (whisper): {e}")
+                log(f"Model load error ({self.active_model_key}): {e}")
                 if self.running:
                     self.bridge.gpu_changed.emit("GPU: ошибка инициализации (fallback на CPU отключён)")
                     self.bridge.status_changed.emit(f"● Ошибка загрузки: {e}", "#f38ba8")
@@ -917,6 +1096,8 @@ class ArcVoiceApp(QMainWindow):
             return
         self.last_toggle_time = now
 
+        if self.processing:
+            return
         if not self.is_recording:
             self._spawn_worker(self.start_recording)
         else:
@@ -982,6 +1163,13 @@ class ArcVoiceApp(QMainWindow):
             self.rec_reader_thread.start()
 
     def stop_recording(self) -> None:
+        self.processing = True
+        try:
+            self._finish_recording()
+        finally:
+            self.processing = False
+
+    def _finish_recording(self) -> None:
         if not self._stop_recording_proc(force_fast=False):
             return
 
@@ -990,7 +1178,7 @@ class ArcVoiceApp(QMainWindow):
             return
 
         self.bridge.recording_changed.emit(False)
-        self.bridge.status_changed.emit("● Распознавание (Arc B580)...", "#89b4fa")
+        self.bridge.status_changed.emit("● Распознавание (GPU)...", "#89b4fa")
         play_chime("rec_stop")
 
         raw = b"".join(self.rec_chunks)
@@ -1020,8 +1208,16 @@ class ArcVoiceApp(QMainWindow):
                     return
                 pipe = self.pipe
                 gen_cfg = pipe.get_generation_config()
-                gen_cfg.language = WHISPER_LANGUAGE
-                gen_cfg.task = WHISPER_TASK
+                if self.active_model_key == "qwen3":
+                    gen_cfg.language = self.qwen_language if self.qwen_language else None
+                    ctx = self.qwen_context.strip()
+                    gen_cfg.context = ctx if ctx else None
+                    gen_cfg.max_new_tokens = QWEN_MAX_NEW_TOKENS
+                    gen_cfg.num_beams = 1
+                    gen_cfg.return_timestamps = False
+                else:
+                    gen_cfg.language = {"Russian": WHISPER_LANGUAGE, "English": "<|en|>", "": None}[self.qwen_language]
+                    gen_cfg.task = WHISPER_TASK
 
                 t0 = time.time()
                 res = pipe.generate(audio, gen_cfg)
@@ -1036,14 +1232,14 @@ class ArcVoiceApp(QMainWindow):
                 pm = res.perf_metrics
                 langs = getattr(res, "languages", [])
                 log(
-                    f"ASR [{MODEL_SHORT}] dev={self.active_device} dur={duration:.2f}s "
+                    f"ASR [{MODELS[self.active_model_key]['short']}] dev={self.active_device} dur={duration:.2f}s "
                     f"wall={elapsed:.3f}s rtf={rtf:.3f} "
                     f"enc={pm.get_encode_inference_duration().mean:.1f}ms "
                     f"tpot={pm.get_tpot().mean:.2f}ms toks={pm.get_num_generated_tokens()} "
                     f"langs={langs}"
                 )
             except Exception:
-                log(f"ASR [{MODEL_SHORT}] dev={self.active_device} dur={duration:.2f}s wall={elapsed:.3f}s rtf={rtf:.3f}")
+                log(f"ASR [{MODELS[self.active_model_key]['short']}] dev={self.active_device} dur={duration:.2f}s wall={elapsed:.3f}s rtf={rtf:.3f}")
 
             if text and self.running:
                 self.bridge.transcript_ready.emit(text, elapsed)
