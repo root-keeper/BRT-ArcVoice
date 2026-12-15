@@ -1,8 +1,10 @@
 # BRT ArcVoice
 
-ArcVoice turns speech into text on a local Intel GPU. Press **Ctrl+Alt+S** to start a recording and press it again to transcribe. The result can go to the Wayland clipboard or directly into the focused application. The same controls are available in the PySide6 window and system tray.
+ArcVoice turns speech into text on a local Intel GPU. After KDE shortcut setup, press **Ctrl+Alt+S** to start a recording and press it again to transcribe. The result can go to the Wayland clipboard or directly into the focused application. The window and tray both support recording and model switching. Use the window for downloads and settings.
 
 The Linux implementation targets KDE Plasma 6 on Wayland with PipeWire. It was smoke-tested on Debian forky (Debian 14 development branch) with an Intel Arc B580. Recognition requires an OpenVINO GPU. There is no automatic CPU fallback. The Windows scripts are retained for reference and have not been validated for V3.
+
+Other desktops, macOS and other GPU configurations are untested. See [Linux packaging requirements](PACKAGING.md) for runtime dependencies and acceptance tests.
 
 ## Install on Linux
 
@@ -36,13 +38,15 @@ Auto-paste requires write access to `/dev/uinput`, which allows virtual keyboard
 
 ## Models
 
-Open **Models…** to see sizes, installation state and the Hugging Face source. Choose **Download / resume** to start a transfer. Cancel keeps partial data for the next attempt. **Open folder** verifies a local snapshot in place. Select the directory containing `config.json` and the OpenVINO graphs. No account or export is required for the pinned public snapshots.
+Open **Models…** to see sizes, installation state and the Hugging Face source. Choose **Download / resume** to start a transfer. Cancel keeps partial data for the next attempt. **Open folder** verifies a local snapshot in place. Select the directory containing `config.json` and the OpenVINO graphs. No local export is required.
 
 | Model | Audio / decoder weights | Approximate size | Availability |
 | --- | --- | ---: | --- |
 | [Whisper Large-v3 Turbo](https://huggingface.co/OpenVINO/whisper-large-v3-turbo-fp16-ov) | FP16 / FP16 | 1.52 GiB | Download or local |
-| [Qwen3-ASR 1.7B](https://huggingface.co/circulus/Qwen3-ASR-1.7B-int8-ov) | INT8 / INT8 | 1.92 GiB | Download or local |
-| ArcVoice V3 Qwen3-ASR 1.7B | FP16 / INT8 asymmetric | 2.22 GiB | Original snapshot, local import |
+| [FqU Qwen3-ASR 1.7B](https://huggingface.co/FqU/Qwen3-ASR-1.7B-OpenVINO-FP16-INT8) | FP16 / INT8 asymmetric | 2.22 GiB | Default Qwen source or local import |
+| Earlier circulus Qwen3-ASR 1.7B | INT8 / INT8 | 1.92 GiB | Existing installation or local import |
+
+**Qwen download status.** The manager currently requests the FqU repository's `main` branch and checks all 17 runtime files against local SHA-256 values. The final revision pin and end-to-end remote download test are pending. Until the upload is complete, use **Open folder** with the original mixed-precision snapshot.
 
 The two Qwen builds have different weights. Select one Qwen folder at a time. The manager accepts the snapshots listed in [MODEL_SOURCE.md](MODEL_SOURCE.md). Generic Transformers, ONNX, GGUF and other OpenVINO exports are unsupported. Weights and compiled caches are excluded from the application.
 
@@ -61,7 +65,7 @@ Inference runs locally after model installation. Audio is buffered in memory. Tr
 | Default path | Purpose |
 | --- | --- |
 | `~/.config/arcvoice/config_v3.json` | Selected paths, model, language, context, microphone and paste mode |
-| `~/.local/share/arcvoice/models/` | Revision-specific managed snapshots and partial downloads |
+| `~/.local/share/arcvoice/models/` | Snapshot-specific managed snapshots and partial downloads |
 | `~/.cache/arcvoice/{whisper,qwen3}/` | Separate OpenVINO compilation caches |
 | `~/.cache/arcvoice/arc_voice_linux.log` | Diagnostics and timing |
 | `$XDG_RUNTIME_DIR/arc_voice.sock` | Local single-user control socket |
