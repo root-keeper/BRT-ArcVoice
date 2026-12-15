@@ -32,7 +32,7 @@ cat > "$APP_DIR/arc-voice.desktop" <<EOF
 Type=Application
 Version=1.0
 Name=ArcVoice Linux
-Comment=Локальный голосовой ввод на Intel Arc B580
+Comment=Локальный голосовой ввод на Intel GPU
 Exec=/bin/bash "$DIR/launch_linux.sh"
 Icon=$DIR/icon_ready.png
 Terminal=false
@@ -61,7 +61,7 @@ cat > "$AUTOSTART_DIR/arc-voice.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=ArcVoice Linux
-Comment=Local Whisper Speech-to-Text on Intel Arc B580
+Comment=Local GPU speech recognition
 Exec=/bin/bash "$DIR/launch_linux.sh" --minimized
 Icon=$DIR/icon_ready.png
 Terminal=false

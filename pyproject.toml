@@ -1,8 +1,12 @@
 [project]
-name = "whisper"
-version = "0.1.0"
+name = "brt-arcvoice"
+version = "3.0.0"
 requires-python = ">=3.14"
 dependencies = [
+    "keyboard; sys_platform == 'win32'",
+    "pillow; sys_platform == 'win32'",
+    "pyperclip; sys_platform == 'win32'",
+    "pystray; sys_platform == 'win32'",
     "numpy>=2.5.4",
     "openvino-genai>=2026.4.1.0",
     "pyside6-essentials>=6.12.0; sys_platform == 'linux'",
