@@ -143,9 +143,9 @@ def get_process_vram_mb() -> float:
 
 
 def default_model_key() -> str:
-    if MODELS["qwen3"]["path"].exists():
+    if (MODELS["qwen3"]["path"] / "config.json").is_file():
         return "qwen3"
-    if MODELS["whisper"]["path"].exists():
+    if (MODELS["whisper"]["path"] / "config.json").is_file():
         return "whisper"
     return "qwen3"
 
@@ -175,7 +175,7 @@ def load_settings() -> dict:
                         MODELS[key]["path"] = store.locate(key, path)
                 settings["model_key"] = default_model_key()
             mk = raw.get("model_key")
-            if mk in MODELS and MODELS[mk]["path"].exists():
+            if mk in MODELS and (MODELS[mk]["path"] / "config.json").is_file():
                 settings["model_key"] = mk
             pm = raw.get("paste_mode")
             if pm in ("ctrl_v", "ctrl_shift_v", "copy_only"):
@@ -450,7 +450,7 @@ class ArcVoiceApp(QMainWindow):
             self.show()
 
     def manage_models(self):
-        if self.is_loading_model or self.is_recording or self.processing or self.manager:
+        if self.is_loading_model or self.is_recording or self.processing or self.manager or self.lock.locked():
             return
         self.manager = ModelDialog(self, MODELS, tr)
         self.manager.exec()
@@ -618,6 +618,7 @@ class ArcVoiceApp(QMainWindow):
         layout.addWidget(card)
 
         self.lbl_transcript = QLabel(tr("Your last transcript will appear here…", "Последняя фраза появится здесь..."))
+        self.lbl_transcript.setTextFormat(Qt.PlainText)
         self.lbl_transcript.setObjectName("transcript")
         self.lbl_transcript.setWordWrap(True)
         self.lbl_transcript.setMinimumHeight(64)
@@ -630,7 +631,7 @@ class ArcVoiceApp(QMainWindow):
         model_lbl.setMinimumWidth(135)
         self.cmb_model = QComboBox()
         for key, spec in MODELS.items():
-            exists = spec["path"].exists()
+            exists = (spec["path"] / "config.json").is_file()
             label = spec["label"]
             self.cmb_model.addItem(label, key)
             item = self.cmb_model.model().item(self.cmb_model.count() - 1)
@@ -733,7 +734,7 @@ class ArcVoiceApp(QMainWindow):
         for key, spec in MODELS.items():
             act = QAction(spec["label"], self)
             act.setCheckable(True)
-            act.setEnabled(spec["path"].exists())
+            act.setEnabled((spec["path"] / "config.json").is_file())
             act.setChecked(key == self.active_model_key)
             act.triggered.connect(lambda checked=False, mk=key: self._request_model_switch(mk))
             self.tray_model_group.addAction(act)
@@ -822,7 +823,7 @@ class ArcVoiceApp(QMainWindow):
             self._sync_model_selectors(self.active_model_key)
             play_chime("error")
             return
-        if self.manager or self.processing or self.is_recording or self.is_loading_model:
+        if self.manager or self.processing or self.is_recording or self.is_loading_model or self.lock.locked():
             self._sync_model_selectors(self.active_model_key)
             play_chime("error")
             return
@@ -883,6 +884,8 @@ class ArcVoiceApp(QMainWindow):
     def _on_model_load_finished(self, success: bool) -> None:
         self.manage.setEnabled(True)
         self.btn_toggle.setEnabled(success)
+        if not success:
+            self.show()
         self.model_menu.setEnabled(True)
         self.cmb_model.setEnabled(True)
 
@@ -1069,7 +1072,7 @@ class ArcVoiceApp(QMainWindow):
                             self.bridge.quit_requested.emit()
                             conn.sendall(b"ok\n")
                         elif cmd == "status":
-                            st = "recording" if self.is_recording else ("ready" if self.is_ready else "loading")
+                            st = "recording" if self.is_recording else ("ready" if self.is_ready else "loading" if self.is_loading_model else "unavailable")
                             conn.sendall(f"{st}\n".encode())
                     except Exception:
                         pass

@@ -27,7 +27,7 @@ def managed(key):
 def locate(key, external=""):
     legacy = BASE / "models" / ("qwen3-asr-1.7b-int8-ov" if key == "qwen3"
                                 else "whisper-large-v3-turbo-fp16-ov")
-    for path in (Path(external), managed(key), legacy):
+    for path in (Path(external), managed(key), DATA / legacy.name, legacy):
         if path.is_absolute() and (path / "config.json").is_file():
             return path
     return managed(key)

@@ -24,11 +24,13 @@ class ModelDialog(QDialog):
             size = sum(x[0] for x in store.CATALOG[key]["files"].values())
             self.combo.addItem(f"{spec['label']}  ·  {size / 2**30:.2f} GiB", key)
         self.combo.setCurrentIndex(self.combo.findData(parent.active_model_key))
+        self.link = QLabel()
+        self.link.setOpenExternalLinks(True)
         self.info = QLabel()
         self.info.setWordWrap(True)
         self.info.setTextFormat(Qt.PlainText)
         self.bar = QProgressBar()
-        for widget in (self.combo, self.info, self.bar):
+        for widget in (self.combo, self.link, self.info, self.bar):
             layout.addWidget(widget)
         row = QHBoxLayout()
         layout.addLayout(row)
@@ -56,7 +58,16 @@ class ModelDialog(QDialog):
             state = tr("Installed", "Установлена") + f" · {path}"
         elif store.managed(key).with_suffix(".partial").exists():
             state = tr("Incomplete", "Скачана частично")
-        self.info.setText(store.CATALOG[key]["repo"] + "\n" + state)
+        repo = store.CATALOG[key]["repo"]
+        self.link.setText(f'<a href="https://huggingface.co/{repo}">{repo}</a>')
+        if key == "qwen3":
+            encoder = path / "openvino_encoder_model.bin"
+            if encoder.is_file():
+                legacy = store.CATALOG[key]["legacy"][encoder.name][0]
+                precision = "FP16" if encoder.stat().st_size == legacy else "INT8"
+                state += f"\nAudio {precision} · Text INT8"
+            state += "\n" + tr("Download", "Загрузка") + " · Audio INT8 · Text INT8"
+        self.info.setText(state)
         self.bar.reset()
         self.bar.setFormat("%p%")
         self.combo.setEnabled(not self.busy)
