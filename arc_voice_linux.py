@@ -21,6 +21,9 @@ import time
 import wave
 from pathlib import Path
 
+import model_store as store
+from model_dialog import ModelDialog
+from PySide6.QtCore import QLocale
 import numpy as np
 import openvino as ov
 import openvino_genai
@@ -44,30 +47,28 @@ from PySide6.QtWidgets import (
 
 # --- Paths & Configuration ---
 BASE_DIR = Path(__file__).resolve().parent
-CONFIG_PATH = BASE_DIR / "config_v3.json"
+CONFIG_PATH = store.CONFIG / "config_v3.json"
 ICON_READY_PATH = BASE_DIR / "icon_ready.png"
 ICON_REC_PATH = BASE_DIR / "icon_rec.png"
-LOG_PATH = BASE_DIR / "arc_voice_linux.log"
+LOG_PATH = store.CACHE / "arc_voice_linux.log"
 
 RUNTIME_DIR = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
 SOCK_PATH = RUNTIME_DIR / "arc_voice.sock"
 LOCK_PATH = RUNTIME_DIR / "arc_voice.lock"
-AUTOSTART_DESKTOP = Path.home() / ".config" / "autostart" / "arc-voice.desktop"
+AUTOSTART_DESKTOP = store.CONFIG.parent / "autostart" / "arc-voice.desktop"
 
 MODELS = {
     "qwen3": {
         "label": "Qwen3-ASR 1.7B (INT8)",
         "short": "Qwen3-1.7B",
-        "path": BASE_DIR / "models" / "qwen3-asr-1.7b-int8-ov",
-        "cache_dir": BASE_DIR / "cache_linux_qwen3_asr",
-        "default_type": "qwen3_asr",
+        "path": store.locate("qwen3"),
+        "cache_dir": store.CACHE / "qwen3",
     },
     "whisper": {
         "label": "Whisper Large-v3 Turbo (FP16)",
         "short": "Whisper-Turbo",
-        "path": BASE_DIR / "models" / "whisper-large-v3-turbo-fp16-ov",
-        "cache_dir": BASE_DIR / "cache_linux",
-        "default_type": "whisper",
+        "path": store.locate("whisper"),
+        "cache_dir": store.CACHE / "whisper",
     },
 }
 
@@ -101,6 +102,7 @@ _active_chime_procs: set[subprocess.Popen] = set()
 def log(msg: str) -> None:
     line = f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {msg}\n"
     try:
+        LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
         with open(LOG_PATH, "a", encoding="utf-8") as f:
             f.write(line)
     except Exception:
@@ -155,12 +157,23 @@ def load_settings() -> dict:
         "paste_mode": "ctrl_v",
         "qwen_language": "Russian",
         "qwen_context": "",
+        "paths": {},
+        "source": "",
     }
-    if not CONFIG_PATH.exists():
+    config = CONFIG_PATH if CONFIG_PATH.exists() else BASE_DIR / "config_v3.json"
+    if not config.exists():
         return settings
     try:
-        raw = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        raw = json.loads(config.read_text(encoding="utf-8"))
         if isinstance(raw, dict):
+            if isinstance(raw.get("source"), str):
+                settings["source"] = raw["source"]
+            if isinstance(raw.get("paths"), dict):
+                for key, path in raw["paths"].items():
+                    if key in MODELS and isinstance(path, str):
+                        settings["paths"][key] = path
+                        MODELS[key]["path"] = store.locate(key, path)
+                settings["model_key"] = default_model_key()
             mk = raw.get("model_key")
             if mk in MODELS and MODELS[mk]["path"].exists():
                 settings["model_key"] = mk
@@ -180,6 +193,7 @@ def load_settings() -> dict:
 
 def save_settings(settings: dict) -> None:
     try:
+        CONFIG_PATH.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         tmp = CONFIG_PATH.with_suffix(".tmp")
         tmp.write_text(json.dumps(settings, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         tmp.replace(CONFIG_PATH)
@@ -279,52 +293,18 @@ def play_chime(name: str) -> None:
     threading.Thread(target=_play, daemon=True).start()
 
 
-def ensure_fifine_source() -> tuple[str | None, str]:
-    """Ensure Fifine USB mic is active in PipeWire (not set to 'off') and return (target_node, display_name)."""
+def tr(en, ru):
+    return ru if QLocale.system().language() == QLocale.Russian else en
+
+
+def sources():
     try:
-        cards_json = subprocess.check_output(["pactl", "-f", "json", "list", "cards"], text=True, stderr=subprocess.DEVNULL)
-        for card in json.loads(cards_json):
-            name = card.get("name", "")
-            if "fifine" in name.lower() and card.get("active_profile") == "off":
-                subprocess.run(
-                    ["pactl", "set-card-profile", name, "input:analog-stereo"],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    timeout=3,
-                )
-                log(f"Switched PipeWire card {name} from 'off' to 'input:analog-stereo'")
-                time.sleep(0.2)
-    except Exception as e:
-        log(f"PipeWire card check warning: {e}")
-
-    try:
-        srcs_json = subprocess.check_output(["pactl", "-f", "json", "list", "sources"], text=True, stderr=subprocess.DEVNULL)
-        sources = json.loads(srcs_json)
-
-        def _source_label(src: dict, fallback: str) -> str:
-            props = src.get("properties") or {}
-            for cand in (
-                src.get("description"),
-                props.get("device.description"),
-                props.get("node.description"),
-                props.get("node.nick"),
-            ):
-                if isinstance(cand, str) and cand.strip() and cand.strip().lower() != "(null)":
-                    return cand.strip()
-            return fallback
-
-        for src in sources:
-            name = src.get("name", "")
-            if "fifine" in name.lower() and ".monitor" not in name.lower():
-                return name, _source_label(src, "fifine Chat Analog Stereo")
-        for src in sources:
-            name = src.get("name", "")
-            if ".monitor" not in name.lower():
-                return name, _source_label(src, name)
-    except Exception as e:
-        log(f"PipeWire source lookup warning: {e}")
-
-    return None, "PipeWire Default Input"
+        raw = subprocess.check_output(["pactl", "-f", "json", "list", "sources"],
+                                      timeout=2, stderr=subprocess.DEVNULL)
+        return {s["name"]: s.get("description") or s["name"] for s in json.loads(raw)
+                if not s["name"].endswith(".monitor")}
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError):
+        return {}
 
 
 class VirtualKeyboard:
@@ -394,7 +374,6 @@ class Bridge(QObject):
     status_changed = Signal(str, str)
     recording_changed = Signal(bool)
     transcript_ready = Signal(str, float)
-    mic_changed = Signal(str)
     gpu_changed = Signal(str)
     model_load_started = Signal()
     model_load_finished = Signal(bool)
@@ -409,7 +388,6 @@ class ArcVoiceApp(QMainWindow):
         self.bridge.status_changed.connect(self._on_status_changed)
         self.bridge.recording_changed.connect(self._on_recording_changed)
         self.bridge.transcript_ready.connect(self._on_transcript_ready)
-        self.bridge.mic_changed.connect(self._on_mic_changed)
         self.bridge.gpu_changed.connect(self._on_gpu_changed)
         self.bridge.model_load_started.connect(self._on_model_load_started)
         self.bridge.model_load_finished.connect(self._on_model_load_finished)
@@ -445,10 +423,12 @@ class ArcVoiceApp(QMainWindow):
         self._worker_lock = threading.Lock()
         self._worker_threads: set[threading.Thread] = set()
 
+        self.paths = settings["paths"]
+        self.target_source = settings["source"]
+        self.manager = None
         if not CONFIG_PATH.exists():
             self._save_current_settings()
 
-        self.target_source, self.mic_name = ensure_fifine_source()
         self.kbd = VirtualKeyboard()
 
         self.icon_ready = QIcon(str(ICON_READY_PATH)) if ICON_READY_PATH.exists() else QIcon.fromTheme("audio-input-microphone")
@@ -457,16 +437,53 @@ class ArcVoiceApp(QMainWindow):
         self._init_ui()
         self._init_tray()
         self._start_ipc_server()
-        self._start_model_load(self.active_model_key)
+        self.load_or_prompt()
+
+    def load_or_prompt(self):
+        if (MODELS[self.active_model_key]["path"] / "config.json").is_file():
+            self._start_model_load(self.active_model_key)
+        else:
+            self.is_ready = False
+            self.btn_toggle.setEnabled(False)
+            self.lbl_gpu.setText("GPU: —")
+            self._on_status_changed(tr("Download or open a model", "Скачайте или выберите модель"), "#f9e2af")
+            self.show()
+
+    def manage_models(self):
+        if self.is_loading_model or self.is_recording or self.processing or self.manager:
+            return
+        self.manager = ModelDialog(self, MODELS, tr)
+        self.manager.exec()
+        self.manager.deleteLater()
+        self.manager = None
+
+    def use_path(self, key, path):
+        MODELS[key]["path"] = path
+        self.paths[key] = str(path) if path != store.managed(key) else ""
+        exists = (path / "config.json").is_file()
+        self.tray_model_actions[key].setEnabled(exists)
+        self.cmb_model.model().item(self.cmb_model.findData(key)).setEnabled(exists)
+        if exists or key == self.active_model_key:
+            self.active_model_key = key if exists else default_model_key()
+            self._sync_model_selectors(self.active_model_key)
+            if not exists:
+                with self.pipe_lock:
+                    self.pipe = None
+                    gc.collect()
+            self.load_or_prompt()
+        self._save_current_settings()
+
+    def change_source(self):
+        self.target_source = self.mic.currentData()
+        self._save_current_settings()
 
     def _init_ui(self) -> None:
         self.setWindowTitle("ArcVoice Linux V3 (Wayland)")
         self.setWindowIcon(self.icon_ready)
-        self.setFixedSize(520, 560)
+        self.resize(660, 650)
 
         self.setStyleSheet("""
-            QLineEdit,
-    QMainWindow, QWidget#root {
+            QMainWindow, QWidget#root {
                 background-color: #1e1e2e;
                 color: #cdd6f4;
                 font-family: 'Noto Sans', 'Segoe UI', sans-serif;
@@ -582,9 +599,14 @@ class ArcVoiceApp(QMainWindow):
         self.lbl_gpu.setObjectName("meta")
         card_layout.addWidget(self.lbl_gpu)
 
-        self.lbl_mic = QLabel(f"Микрофон: {self.mic_name}")
-        self.lbl_mic.setObjectName("meta")
-        card_layout.addWidget(self.lbl_mic)
+        self.mic = QComboBox()
+        self.mic.addItem(tr("System default microphone", "Системный микрофон"), "")
+        for name, description in sources().items():
+            self.mic.addItem(description, name)
+        self.mic.setCurrentIndex(max(0, self.mic.findData(self.target_source)))
+        self.target_source = self.mic.currentData()
+        self.mic.currentIndexChanged.connect(self.change_source)
+        card_layout.addWidget(self.mic)
 
         uinput_state = "активна (/dev/uinput)" if self.kbd.fd is not None else "только буфер (wl-copy)"
         self.lbl_hotkey = QLabel(f"Хоткей: Ctrl + Alt + S (KDE Global) · Автовставка: {uinput_state}")
@@ -608,7 +630,7 @@ class ArcVoiceApp(QMainWindow):
         self.cmb_model = QComboBox()
         for key, spec in MODELS.items():
             exists = spec["path"].exists()
-            label = spec["label"] if exists else f"{spec['label']} (не найдена)"
+            label = spec["label"]
             self.cmb_model.addItem(label, key)
             item = self.cmb_model.model().item(self.cmb_model.count() - 1)
             if item is not None:
@@ -619,6 +641,9 @@ class ArcVoiceApp(QMainWindow):
         self.cmb_model.currentIndexChanged.connect(self._on_model_combo_changed)
         model_row.addWidget(model_lbl)
         model_row.addWidget(self.cmb_model, 1)
+        self.manage = QPushButton(tr("Models…", "Модели…"))
+        self.manage.clicked.connect(self.manage_models)
+        model_row.addWidget(self.manage)
         layout.addLayout(model_row)
 
         lang_row = QHBoxLayout()
@@ -748,6 +773,8 @@ class ArcVoiceApp(QMainWindow):
             {
                 "model_key": model_key or self.active_model_key,
                 "paste_mode": self.paste_mode,
+                "paths": self.paths,
+                "source": self.target_source,
                 "qwen_language": self.qwen_language,
                 "qwen_context": self.qwen_context,
             }
@@ -795,7 +822,7 @@ class ArcVoiceApp(QMainWindow):
             self._sync_model_selectors(self.active_model_key)
             play_chime("error")
             return
-        if self.processing or self.is_recording or self.is_loading_model:
+        if self.manager or self.processing or self.is_recording or self.is_loading_model:
             self._sync_model_selectors(self.active_model_key)
             play_chime("error")
             return
@@ -848,20 +875,19 @@ class ArcVoiceApp(QMainWindow):
             self.btn_toggle.setText("Запись (Ctrl+Alt+S)")
 
     def _on_model_load_started(self) -> None:
+        self.manage.setEnabled(False)
         self.btn_toggle.setEnabled(False)
         self.model_menu.setEnabled(False)
         self.cmb_model.setEnabled(False)
 
     def _on_model_load_finished(self, success: bool) -> None:
+        self.manage.setEnabled(True)
         self.btn_toggle.setEnabled(success)
         self.model_menu.setEnabled(True)
         self.cmb_model.setEnabled(True)
 
     def _on_transcript_ready(self, text: str, elapsed: float) -> None:
         self.lbl_transcript.setText(f"[{elapsed:.2f}s · {MODELS[self.active_model_key]['short']}] {text}")
-
-    def _on_mic_changed(self, name: str) -> None:
-        self.lbl_mic.setText(f"Микрофон: {name}")
 
     def _on_gpu_changed(self, name: str) -> None:
         self.lbl_gpu.setText(f"GPU: {name}")
@@ -923,6 +949,7 @@ class ArcVoiceApp(QMainWindow):
                         gc.collect()
                         log(f"Unload VRAM {before:.1f} -> {get_process_vram_mb():.1f} MiB")
 
+                store.verify(self.active_model_key, model_path)
                 cache_dir.mkdir(parents=True, exist_ok=True)
                 has_cache = any(cache_dir.iterdir())
                 if self.running:
@@ -1096,7 +1123,7 @@ class ArcVoiceApp(QMainWindow):
             return
         self.last_toggle_time = now
 
-        if self.processing:
+        if self.processing or self.manager:
             return
         if not self.is_recording:
             self._spawn_worker(self.start_recording)
@@ -1111,12 +1138,11 @@ class ArcVoiceApp(QMainWindow):
             return
 
         with self.lock:
-            if not self.running or self.is_recording:
+            if not self.running or self.is_recording or self.manager or not self.is_ready:
                 return
-            self.target_source, self.mic_name = ensure_fifine_source()
             if not self.running:
                 return
-            self.bridge.mic_changed.emit(self.mic_name)
+
 
             cmd = [
                 "pw-record",
@@ -1274,6 +1300,8 @@ class ArcVoiceApp(QMainWindow):
         if self._quitting:
             return
         self._quitting = True
+        if self.manager:
+            self.manager.cancel.set()
         self.running = False
         log(f"Quitting ArcVoice Linux ({reason})...")
 
