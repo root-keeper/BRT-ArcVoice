@@ -1,3 +1,5 @@
+> Historical design notes. For current installation, supported snapshots and model management, see README.md and MODEL_SOURCE.md. No export is required.
+
 # V3 Realisation: Миграция ArcVoice на Qwen3-ASR-1.7B (Mixed FP16 + INT8) для Intel Arc B580
 
 Данный документ описывает технический план замены текущей модели `whisper-large-v3-turbo-fp16-ov` на **Qwen/Qwen3-ASR-1.7B** в проекте ArcVoice (основной фокус — `arc_voice_linux.py` под Fedora/Wayland/KDE Plasma 6, с заметками по переносу в Windows V2→V3).
@@ -44,7 +46,7 @@
 
 ## 2. Проверенная целевая среда и железо
 
-Данные сняты непосредственно на текущей системе в `/home/kirill/Проекты/whisper`:
+Данные сняты непосредственно на текущей системе в `/path/to/ArcVoice`:
 
 - **GPU (проверено через `ov.Core()` и `lspci`):**
   - Устройство: `03:00.0 VGA compatible controller: Intel Corporation Battlemage G21 [Arc B580]`
@@ -99,7 +101,7 @@
 ### Грабля №4: Зависимости `qwen-asr` и Python 3.14
 - Пакет `qwen-asr==0.0.6` жёстко требует `transformers==4.57.6` и `nagisa==0.2.11`.
 - В текущем runtime `.venv` стоит **Python 3.14.10**, для которого сборка старых зависимостей экспорта и CPU-колёс PyTorch может завершаться ошибкой.
-- **Решение:** выполнять одноразовый экспорт модели во временном изолированном окружении на **Python 3.12** (`/tmp/qwen3-asr-export`), а после сохранения готовой папки модели в `/home/kirill/Проекты/whisper/models/qwen3-asr-1.7b-int8-ov` временное окружение и кэш Hugging Face удалить.
+- **Решение:** выполнять одноразовый экспорт модели во временном изолированном окружении на **Python 3.12** (`/tmp/qwen3-asr-export`), а после сохранения готовой папки модели в `/path/to/ArcVoice/models/qwen3-asr-1.7b-int8-ov` временное окружение и кэш Hugging Face удалить.
 - **Ограничение по RAM (15 GiB + 8 GiB swap):** на время экспорта на CPU пиковое потребление памяти при трассировке 1.7B-модели достигает ~8–10 ГБ. Перед экспортом стоит закрыть тяжёлые вкладки браузера и не запускать параллельно инференс.
 
 ---
@@ -137,7 +139,7 @@ HF_HOME=/tmp/hf_cache \
   --model Qwen/Qwen3-ASR-1.7B \
   --task automatic-speech-recognition-with-past \
   --weight-format fp16 \
-  /home/kirill/Проекты/whisper/models/qwen3-asr-1.7b-int8-ov
+  /path/to/ArcVoice/models/qwen3-asr-1.7b-int8-ov
 ```
 
 #### Шаг 2Б. Выборочное weight-only квантование декодера в `INT8_ASYM`
@@ -148,7 +150,7 @@ from pathlib import Path
 import nncf
 import openvino as ov
 
-model_dir = Path("/home/kirill/Проекты/whisper/models/qwen3-asr-1.7b-int8-ov")
+model_dir = Path("/path/to/ArcVoice/models/qwen3-asr-1.7b-int8-ov")
 decoder_xml = model_dir / "openvino_decoder_model.xml"
 decoder_tmp = model_dir / "openvino_decoder_model_int8.xml"
 
@@ -181,7 +183,7 @@ rm -rf /tmp/qwen3-asr-export /tmp/hf_cache /tmp/quantize_decoder_int8.py
 ```
 
 ### Шаг 3. Чеклист структуры готовой директории модели
-После экспорта в `/home/kirill/Проекты/whisper/models/qwen3-asr-1.7b-int8-ov/` должны присутствовать:
+После экспорта в `/path/to/ArcVoice/models/qwen3-asr-1.7b-int8-ov/` должны присутствовать:
 - `openvino_encoder_model.xml` + `.bin` (~600 МБ, FP16)
 - `openvino_decoder_model.xml` + `.bin` (~1.7–1.8 ГБ, INT8_ASYM)
 - `openvino_tokenizer.xml` + `.bin`
@@ -196,7 +198,7 @@ rm -rf /tmp/qwen3-asr-export /tmp/hf_cache /tmp/quantize_decoder_int8.py
 
 ## 5. Точные изменения в коде проекта (`arc_voice_linux.py` + заметки для Windows)
 
-Ниже перечислены точечные правки для `/home/kirill/Проекты/whisper/arc_voice_linux.py` (рекомендуется развивать как V3 с сохранением совместимости и отката).
+Ниже перечислены точечные правки для `/path/to/ArcVoice/arc_voice_linux.py` (рекомендуется развивать как V3 с сохранением совместимости и отката).
 
 ### 5.1. Конфигурация моделей и раздельный `CACHE_DIR` (строки 42–60)
 Сейчас в `arc_voice_linux.py`:
@@ -315,13 +317,13 @@ text = "".join(getattr(res, "texts", [str(res)])).strip()
 ## 6. План тестирования, A/B-бенчмаркинга и отката
 
 ### 6.1. Автономный CLI smoke-тест и A/B-сравнение на `test_16k.wav`
-Перед редактированием GUI-приложения провести сравнительный прогон через текущее `.venv/bin/python` на имеющемся файле `/home/kirill/Проекты/whisper/test_16k.wav` и 2–3 свежих записях с IT-терминами:
+Перед редактированием GUI-приложения провести сравнительный прогон через текущее `.venv/bin/python` на имеющемся файле `/path/to/ArcVoice/test_16k.wav` и 2–3 свежих записях с IT-терминами:
 
 ```python
 import time, wave, numpy as np, openvino_genai as ovg
 from pathlib import Path
 
-with wave.open("/home/kirill/Проекты/whisper/test_16k.wav", "rb") as wf:
+with wave.open("/path/to/ArcVoice/test_16k.wav", "rb") as wf:
     assert wf.getframerate() == 16000 and wf.getnchannels() == 1
     audio = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
 
@@ -331,8 +333,8 @@ def read_vram_mb():
     return -1.0
 
 for name, mdir, cdir, is_qwen in [
-    ("whisper-turbo-fp16", "/home/kirill/Проекты/whisper/models/whisper-large-v3-turbo-fp16-ov", "/home/kirill/Проекты/whisper/cache_linux", False),
-    ("qwen3-asr-1.7b-int8", "/home/kirill/Проекты/whisper/models/qwen3-asr-1.7b-int8-ov", "/home/kirill/Проекты/whisper/cache_linux_qwen3_asr", True),
+    ("whisper-turbo-fp16", "/path/to/ArcVoice/models/whisper-large-v3-turbo-fp16-ov", "/path/to/ArcVoice/cache_linux", False),
+    ("qwen3-asr-1.7b-int8", "/path/to/ArcVoice/models/qwen3-asr-1.7b-int8-ov", "/path/to/ArcVoice/cache_linux_qwen3_asr", True),
 ]:
     vram_before = read_vram_mb()
     t0 = time.time()

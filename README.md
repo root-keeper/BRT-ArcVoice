@@ -1,57 +1,79 @@
-# Локальный голосовой ввод Whisper Large-v3 Turbo (Intel Arc B580)
+# BRT ArcVoice
 
-Автономная утилита голосового ввода для Windows, работающая полностью локально на вашей видеокарте **Intel Arc B580 (Xe2 Battlemage)** через аппаратные матричные ядра **Intel XMX (OpenVINO)**.
+ArcVoice turns speech into text on a local Intel GPU. Press **Ctrl+Alt+S** to start a recording and press it again to transcribe. The result can go to the Wayland clipboard or directly into the focused application. The same controls are available in the PySide6 window and system tray.
 
----
+The Linux implementation targets KDE Plasma 6 on Wayland with PipeWire. It was smoke-tested on Debian forky (Debian 14 development branch) with an Intel Arc B580. Recognition requires an OpenVINO GPU. There is no automatic CPU fallback. The Windows scripts are retained for reference and have not been validated for V3.
 
-### Как пользоваться:
+## Install on Linux
 
-1. Запустите файл `start_voice_typing.bat` (или `start_hidden.vbs` для запуска без окна консоли).
-2. Поставьте курсор в **любое** поле ввода (в чат Antigravity, Telegram, браузер, Word, Discord и т.д.).
-3. Нажмите комбинацию: **`Shift + Alt + S`**
-   * Прозвучит высокий звуковой сигнал (бип) — **запись пошла**, говорите фразу в микрофон Fifine.
-4. Когда закончили говорить, нажмите **`Shift + Alt + S`** еще раз:
-   * Прозвучит низкий сигнал — запись завершится.
-   * Видеокарта за долю секунды расшифрует речь.
-   * Прозвучит подтверждающий сигнал, и текст **автоматически вставится в активное поле ввода**!
+You need Python 3.14, [uv](https://docs.astral.sh/uv/), Git, an active PipeWire session with the PulseAudio compatibility service, and an Intel GPU compute runtime compatible with your GPU and OpenVINO. On Debian, typical package names include the following.
 
----
+```sh
+sudo apt install git pipewire-bin pipewire-pulse pulseaudio-utils wl-clipboard \
+  intel-opencl-icd libgl1 libegl1 libxkbcommon0 libxcb-cursor0 \
+  libglib2.0-bin desktop-file-utils
+```
 
-### Файлы:
+Check driver availability for your distribution and card. KDE shortcut setup also uses `kwriteconfig6`, `kbuildsycoca6` and KGlobalAccel. Desktop notifications use `notify-send` when available.
 
-* `start_voice_typing.bat` — запуск с открытым окном консоли (виден статус, время распознавания и текст).
-* `start_hidden.vbs` — запуск в невидимом фоновом режиме (только звуковые сигналы).
-* `stop_voice_typing.bat` — остановка фонового процесса.
-* `voice_typing.py` — исходный код на Python.
-* `models/` — модель `OpenVINO/whisper-large-v3-turbo-fp16-ov`.
-* `cache/` — кэш скомпилированных шейдеров Intel Arc (для мгновенного старта).
+```sh
+git clone https://github.com/root-keeper/BRT-ArcVoice.git
+cd BRT-ArcVoice
+uv sync --locked
+uv run --locked python -c 'import openvino as ov; print(ov.Core().available_devices)'
+./launch_linux.sh
+```
 
----
+Look for `GPU` or a numbered GPU in the device list. If it is missing, check the Intel compute runtime and your access to the render node under `/dev/dri`. The app shows the device name reported by OpenVINO. VRAM reporting is best effort and depends on Linux DRM fdinfo.
 
-### Настройки в `voice_typing.py`:
+### Optional KDE integration
 
-* `HOTKEY = "shift+alt+s"` — горячая клавиша (можно сменить на `f8`, `caps lock` и т.д.).
-* `LANGUAGE = "<|ru|>"` — язык распознавания (русский по умолчанию).
-* `MIN_RMS_THRESHOLD = 0.002` — порог тишины (чтобы отсекать случайные нажатия в тишине).
+Once the application runs, review and run `bash install_linux.sh` as your desktop user. The installer writes menu and autostart entries, creates a helper symlink under `~/.local/bin`, replaces the previous ArcVoice shortcut registration and assigns Ctrl+Alt+S. It may restart the user shortcut service. Check for shortcut conflicts first. Keep the checkout in place or rerun the installer after moving it.
 
----
+Closing the window hides it. Use **Quit** to release the pipeline and exit. Toggle login startup in the window. To diagnose a shortcut, run `python3 arc_voice_toggle.py` while the app is ready. If the app is stopped the helper starts it first. Wait until it is ready before recording.
 
-## Linux (Debian 14 Forky / KDE Plasma 6 Wayland)
+Auto-paste requires write access to `/dev/uinput`, which allows virtual keyboard input. Prefer a narrowly scoped device access policy. Without this access, use **Copy only** and paste manually. Normal paste sends Ctrl+V. Terminal mode sends Ctrl+Shift+V. Keep the intended destination focused until recognition finishes.
 
-Адаптированная Linux-версия (`arc_voice_linux.py`) использует **Whisper Large-v3 Turbo (FP16)** строго на GPU **Intel Arc B580** (без fallback на CPU), запись через **PipeWire** (`pw-record`), буфер обмена **Wayland** (`wl-copy`), автовставку через `/dev/uinput` (`uaccess`) и глобальную горячую клавишу **`Ctrl + Alt + S`** в KDE Plasma 6.
+## Models
 
-### Системные требования (Debian 14 Forky)
-1. Пакеты:
-   ```bash
-   sudo apt update && sudo apt install -y intel-opencl-icd libze-intel-gpu1 wl-clipboard libnotify-bin
-   ```
-2. Доступ к `/dev/uinput` через `uaccess` (без `chmod 666` и без группы `input`):
-   * `/etc/modules-load.d/uinput.conf` → `uinput`
-   * `/etc/udev/rules.d/70-uinput-uaccess.rules` → `KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"`
-3. Python `3.14` и `uv` (`uv sync` ставит только `numpy`, `openvino-genai` и `pyside6-essentials`).
-4. Модель `OpenVINO/whisper-large-v3-turbo-fp16-ov` в `models/whisper-large-v3-turbo-fp16-ov/`.
+Open **Models…** to see sizes, installation state and the Hugging Face source. Choose **Download / resume** to start a transfer. Cancel keeps partial data for the next attempt. **Open folder** verifies a local snapshot in place. Select the directory containing `config.json` and the OpenVINO graphs. No account or export is required for the pinned public snapshots.
 
-### Запуск и интеграция в KDE Plasma
-* Установка ярлыков, автозапуска и хоткея `Ctrl + Alt + S`: `bash install_linux.sh`
-* Обычный запуск: `bash launch_linux.sh` (или `bash launch_linux.sh --minimized` в системный трей)
-* Переключение записи вручную: `python3 arc_voice_toggle.py`
+| Model | Audio / decoder weights | Approximate size | Availability |
+| --- | --- | ---: | --- |
+| [Whisper Large-v3 Turbo](https://huggingface.co/OpenVINO/whisper-large-v3-turbo-fp16-ov) | FP16 / FP16 | 1.52 GiB | Download or local |
+| [Qwen3-ASR 1.7B](https://huggingface.co/circulus/Qwen3-ASR-1.7B-int8-ov) | INT8 / INT8 | 1.92 GiB | Download or local |
+| ArcVoice V3 Qwen3-ASR 1.7B | FP16 / INT8 asymmetric | 2.22 GiB | Original snapshot, local import |
+
+The two Qwen builds have different weights. Select one Qwen folder at a time. The manager accepts the snapshots listed in [MODEL_SOURCE.md](MODEL_SOURCE.md). Generic Transformers, ONNX, GGUF and other OpenVINO exports are unsupported. Weights and compiled caches are excluded from the application.
+
+Allow several extra GiB for OpenVINO caches. Loading verifies files and the first run compiles GPU kernels. Switch models from the window or tray after processing finishes. The previous pipeline is released first. GPU driver allocations can remain resident.
+
+Choose Russian, English or automatic language detection. Qwen accepts a short context such as `OpenVINO, PipeWire, KDE Plasma` to guide spelling. Context is a hint and does not guarantee exact replacements. The interface follows the system locale, using Russian for Russian locales and English otherwise.
+
+## Recording and privacy
+
+The default microphone follows PipeWire. Select a specific source in the window to override it. Restart after connecting a new device to refresh the list. Use `pactl list short sources` to check availability. Clips shorter than 300 ms and very quiet audio are discarded.
+
+Inference runs locally after model installation. Audio is buffered in memory. Transcripts are displayed in the window and copied to the clipboard, where clipboard managers may retain them. The context and local paths are stored in plain text. Downloading a model contacts Hugging Face.
+
+## Files and architecture
+
+| Default path | Purpose |
+| --- | --- |
+| `~/.config/arcvoice/config_v3.json` | Selected paths, model, language, context, microphone and paste mode |
+| `~/.local/share/arcvoice/models/` | Revision-specific managed snapshots and partial downloads |
+| `~/.cache/arcvoice/{whisper,qwen3}/` | Separate OpenVINO compilation caches |
+| `~/.cache/arcvoice/arc_voice_linux.log` | Diagnostics and timing |
+| `$XDG_RUNTIME_DIR/arc_voice.sock` | Local single-user control socket |
+
+The app honors `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME` and `XDG_RUNTIME_DIR`. Existing project-local `config_v3.json` is read on first use. The legacy directories `models/whisper-large-v3-turbo-fp16-ov` and `models/qwen3-asr-1.7b-int8-ov` remain discoverable in the checkout or under `$XDG_DATA_HOME/arcvoice/`. **Delete download** requires confirmation and only removes manager-owned snapshot files. Imported folders and compilation caches are preserved.
+
+- `arc_voice_linux.py` owns the Qt event loop, tray, Unix socket, worker threads and GPU pipeline. PipeWire supplies mono 16 kHz float32 samples through `pw-record`. The output path uses `wl-copy` and optionally uinput.
+- `arc_voice_toggle.py` sends the toggle command without importing Qt or OpenVINO.
+- `model_dialog.py` coordinates asynchronous import and download. `model_store.py` checks the pinned manifest in `snapshots.json`, resumes transfers with HTTP ranges and publishes verified directories by rename.
+
+Run `uv run --locked python -m unittest -v` for offline model-store tests. Hardware checks require a real desktop, GPU and microphone. Verify both models, both switching controls and paste into an empty editor before relying on dictation.
+
+## Licensing
+
+No project license has been selected. Model terms are separate. Consult the linked model cards and their upstream licenses before redistribution.
