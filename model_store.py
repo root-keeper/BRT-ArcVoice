@@ -1,4 +1,4 @@
-"""Pinned HF snapshots. Imports are read-only and never become managed files."""
+"""Checksum-verified HF snapshots. Imports are read-only and never become managed files."""
 import hashlib
 import json
 import os
@@ -20,14 +20,22 @@ CONFIG = xdg("CONFIG", ".config")
 CACHE = xdg("CACHE", ".cache")
 
 
+def snapshot_id(key):
+    spec = CATALOG[key]
+    return spec.get("snapshot", spec["revision"])
+
+
 def managed(key):
-    return DATA / (key + "-" + CATALOG[key]["revision"])
+    return DATA / (key + "-" + snapshot_id(key))
 
 
 def locate(key, external=""):
     legacy = BASE / "models" / ("qwen3-asr-1.7b-int8-ov" if key == "qwen3"
                                 else "whisper-large-v3-turbo-fp16-ov")
-    for path in (Path(external), managed(key), DATA / legacy.name, legacy):
+    candidates = [Path(external), managed(key), DATA / legacy.name, legacy]
+    if "legacy_revision" in CATALOG[key]:
+        candidates.append(DATA / (key + "-" + CATALOG[key]["legacy_revision"]))
+    for path in candidates:
         if path.is_absolute() and (path / "config.json").is_file():
             return path
     return managed(key)
@@ -107,7 +115,7 @@ def download(key, event, progress):
             raise
         done += size
     check_cancel(event)
-    (stage / ".arcvoice").write_text(spec["revision"])
+    (stage / ".arcvoice").write_text(snapshot_id(key))
     stage.rename(dest)
     return dest
 
@@ -116,7 +124,7 @@ def owned(key):
     path = managed(key)
     marker = path / ".arcvoice"
     return (not path.is_symlink() and marker.is_file() and not marker.is_symlink()
-            and marker.read_text() == CATALOG[key]["revision"])
+            and marker.read_text() == snapshot_id(key))
 
 
 def remove(key):

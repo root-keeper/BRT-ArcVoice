@@ -63,10 +63,10 @@ class ModelDialog(QDialog):
         if key == "qwen3":
             encoder = path / "openvino_encoder_model.bin"
             if encoder.is_file():
-                legacy = store.CATALOG[key]["legacy"][encoder.name][0]
-                precision = "FP16" if encoder.stat().st_size == legacy else "INT8"
+                primary = store.CATALOG[key]["files"][encoder.name][0]
+                precision = "FP16" if encoder.stat().st_size == primary else "INT8"
                 state += f"\nAudio {precision} · Text INT8"
-            state += "\n" + tr("Download", "Загрузка") + " · Audio INT8 · Text INT8"
+            state += "\n" + tr("Download", "Загрузка") + " · Audio FP16 · Text INT8"
         self.info.setText(state)
         self.bar.reset()
         self.bar.setFormat("%p%")

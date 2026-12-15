@@ -59,7 +59,7 @@ AUTOSTART_DESKTOP = store.CONFIG.parent / "autostart" / "arc-voice.desktop"
 
 MODELS = {
     "qwen3": {
-        "label": "Qwen3-ASR 1.7B (INT8)",
+        "label": "Qwen3-ASR 1.7B",
         "short": "Qwen3-1.7B",
         "path": store.locate("qwen3"),
         "cache_dir": store.CACHE / "qwen3",

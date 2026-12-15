@@ -1,74 +1,9 @@
 {
   "qwen3": {
-    "repo": "circulus/Qwen3-ASR-1.7B-int8-ov",
-    "revision": "142e38bf26ca521dd361e833ce3d1d670cfdbae1",
+    "repo": "FqU/Qwen3-ASR-1.7B-OpenVINO-FP16-INT8",
+    "revision": "main",
+    "snapshot": "fp16-int8-bb0740b326c4a687",
     "files": {
-      "chat_template.jinja": [
-        1434,
-        "491fff331513a97316daf53591c7b9b9da53ef8c"
-      ],
-      "config.json": [
-        2764,
-        "7ea0c29df17be6dfc9f5e125ccc96813060172dd"
-      ],
-      "generation_config.json": [
-        160,
-        "0722eac4c9648b8381baa25fafe4a901b08d3aea"
-      ],
-      "openvino_config.json": [
-        476,
-        "7d43deb344a246cb1fe233faae904176159167b0"
-      ],
-      "openvino_decoder_model.bin": [
-        1723123372,
-        "a518eb75a79dab4314a8e2753a1c11391d7139cf54836bd639fade7eb1163474"
-      ],
-      "openvino_decoder_model.xml": [
-        2704597,
-        "a58d0e77a9d9c89d7752a548bbc7257c77a6046d"
-      ],
-      "openvino_detokenizer.bin": [
-        2190496,
-        "5d61185747c1da506c668eb78d79b2a4f3431b38a62c4ba53a5817cb7357bdb8"
-      ],
-      "openvino_detokenizer.xml": [
-        8627,
-        "21c155ffa51ebd8b8211f4e9c84a4303f6c764ea"
-      ],
-      "openvino_encoder_model.bin": [
-        318740828,
-        "b1821d3c96f9a196aa8e35a8295bb79565ce7c8e1fe18a66ea13a0fb833cc34b"
-      ],
-      "openvino_encoder_model.xml": [
-        1275634,
-        "c47e5116b7745cfeede75fa3193a9bda0e377f23"
-      ],
-      "openvino_tokenizer.bin": [
-        5590735,
-        "7275eb119067b985a49288f5c22e177cd56dfdeb5bc01d0c2a31c112ad8542ce"
-      ],
-      "openvino_tokenizer.xml": [
-        25620,
-        "7b50622aba563d8d922422ea1bebf4476e63f3b9"
-      ],
-      "preprocessor_config.json": [
-        356,
-        "dd74fb8eeeb2b9d44da2a4eb6a6a64deb20e12f1"
-      ],
-      "processor_config.json": [
-        487,
-        "a07dff48032bed341260501d6688036c6fd7f3ef"
-      ],
-      "tokenizer.json": [
-        11429653,
-        "fe1fad59be22a41ee293363fcf95fdedbc7c93f3b49270b1d2e18bd1399a7a05"
-      ],
-      "tokenizer_config.json": [
-        999,
-        "760c6bce27d59b91f2b42b6f82d9b35d2e894c14"
-      ]
-    },
-    "legacy": {
       "added_tokens.json": [
         1566,
         "de40784677cbd1843cabe5fbee078c7e042cd0b62155f0810af5a13842e5722a"
@@ -137,7 +72,74 @@
         2776833,
         "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
       ]
-    }
+    },
+    "legacy": {
+      "chat_template.jinja": [
+        1434,
+        "491fff331513a97316daf53591c7b9b9da53ef8c"
+      ],
+      "config.json": [
+        2764,
+        "7ea0c29df17be6dfc9f5e125ccc96813060172dd"
+      ],
+      "generation_config.json": [
+        160,
+        "0722eac4c9648b8381baa25fafe4a901b08d3aea"
+      ],
+      "openvino_config.json": [
+        476,
+        "7d43deb344a246cb1fe233faae904176159167b0"
+      ],
+      "openvino_decoder_model.bin": [
+        1723123372,
+        "a518eb75a79dab4314a8e2753a1c11391d7139cf54836bd639fade7eb1163474"
+      ],
+      "openvino_decoder_model.xml": [
+        2704597,
+        "a58d0e77a9d9c89d7752a548bbc7257c77a6046d"
+      ],
+      "openvino_detokenizer.bin": [
+        2190496,
+        "5d61185747c1da506c668eb78d79b2a4f3431b38a62c4ba53a5817cb7357bdb8"
+      ],
+      "openvino_detokenizer.xml": [
+        8627,
+        "21c155ffa51ebd8b8211f4e9c84a4303f6c764ea"
+      ],
+      "openvino_encoder_model.bin": [
+        318740828,
+        "b1821d3c96f9a196aa8e35a8295bb79565ce7c8e1fe18a66ea13a0fb833cc34b"
+      ],
+      "openvino_encoder_model.xml": [
+        1275634,
+        "c47e5116b7745cfeede75fa3193a9bda0e377f23"
+      ],
+      "openvino_tokenizer.bin": [
+        5590735,
+        "7275eb119067b985a49288f5c22e177cd56dfdeb5bc01d0c2a31c112ad8542ce"
+      ],
+      "openvino_tokenizer.xml": [
+        25620,
+        "7b50622aba563d8d922422ea1bebf4476e63f3b9"
+      ],
+      "preprocessor_config.json": [
+        356,
+        "dd74fb8eeeb2b9d44da2a4eb6a6a64deb20e12f1"
+      ],
+      "processor_config.json": [
+        487,
+        "a07dff48032bed341260501d6688036c6fd7f3ef"
+      ],
+      "tokenizer.json": [
+        11429653,
+        "fe1fad59be22a41ee293363fcf95fdedbc7c93f3b49270b1d2e18bd1399a7a05"
+      ],
+      "tokenizer_config.json": [
+        999,
+        "760c6bce27d59b91f2b42b6f82d9b35d2e894c14"
+      ]
+    },
+    "legacy_revision": "142e38bf26ca521dd361e833ce3d1d670cfdbae1"
   },
   "whisper": {
     "repo": "OpenVINO/whisper-large-v3-turbo-fp16-ov",

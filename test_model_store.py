@@ -59,3 +59,25 @@ class StoreTests(unittest.TestCase):
             store.verify("qwen3", self.root)
         with self.assertRaisesRegex(ValueError, "Checksum"):
             store.verify_file(path, path.stat().st_size, "0" * 64)
+
+    def test_qwen_source_and_revision_pin(self):
+        spec = store.CATALOG["qwen3"]
+        self.assertEqual(spec["repo"], "FqU/Qwen3-ASR-1.7B-OpenVINO-FP16-INT8")
+        self.assertEqual(len(spec["files"]), 17)
+        for size, digest in spec["files"].values():
+            self.assertGreater(size, 0)
+            self.assertRegex(digest, r"^[0-9a-f]{64}$")
+        path = store.managed("qwen3")
+        path.mkdir()
+        (path / ".arcvoice").write_text(store.snapshot_id("qwen3"))
+        with patch.dict(spec, revision="a" * 40):
+            self.assertEqual(store.managed("qwen3"), path)
+            self.assertTrue(store.owned("qwen3"))
+
+    def test_old_qwen_download_remains_discoverable(self):
+        old = self.root / ("qwen3-" + store.CATALOG["qwen3"]["legacy_revision"])
+        old.mkdir()
+        (old / "config.json").touch()
+        with patch.object(store, "BASE", self.root):
+            self.assertEqual(store.locate("qwen3"), old)
+            self.assertFalse(store.owned("qwen3"))
