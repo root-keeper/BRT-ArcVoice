@@ -2,6 +2,7 @@
 """Fast IPC toggle helper for KDE Global Shortcuts (Ctrl+Alt+S)."""
 
 import os
+import locale
 import socket
 import subprocess
 import sys
@@ -24,6 +25,7 @@ def main() -> int:
         except Exception:
             pass
 
+    russian = (locale.getlocale()[0] or "").startswith("ru")
     # Daemon not running yet -> start minimized in background and notify
     subprocess.Popen(
         ["/bin/bash", str(BASE_DIR / "launch_linux.sh"), "--minimized"],
@@ -34,7 +36,7 @@ def main() -> int:
     )
     try:
         subprocess.run(
-            ["notify-send", "-a", "ArcVoice Linux", "ArcVoice запускается", "Модель загружается на Intel Arc B580..."],
+            ["notify-send", "-a", "ArcVoice Linux", "ArcVoice", "Запуск…" if russian else "Starting…"],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             timeout=3,

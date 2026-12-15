@@ -2,7 +2,7 @@
 """
 ArcVoice Linux V3 (Wayland / KDE Plasma 6)
 Local Push-to-Talk Speech-to-Text powered by OpenVINO GenAI (ASRPipeline) on Intel GPU.
-Uses Whisper Large-v3 Turbo (FP16) strictly on Intel Arc GPU (no CPU fallback).
+Uses Whisper Large-v3 Turbo or Qwen3-ASR strictly on Intel Arc GPU (no CPU fallback).
 """
 
 import fcntl
@@ -580,7 +580,7 @@ class ArcVoiceApp(QMainWindow):
         title.setObjectName("title")
         layout.addWidget(title)
 
-        sub = QLabel("Локальный голосовой ввод на Intel GPU (OpenVINO ASRPipeline + PipeWire + Wayland)")
+        sub = QLabel(tr("Local voice typing · OpenVINO ASRPipeline · PipeWire · Wayland", "Локальный голосовой ввод на Intel GPU (OpenVINO ASRPipeline + PipeWire + Wayland)"))
         sub.setObjectName("subtitle")
         layout.addWidget(sub)
 
@@ -590,12 +590,13 @@ class ArcVoiceApp(QMainWindow):
         card_layout.setContentsMargins(14, 12, 14, 12)
         card_layout.setSpacing(6)
 
-        self.lbl_status = QLabel("● Загрузка модели на Intel GPU...")
+        self.lbl_status = QLabel(tr("● Loading model on Intel GPU…", "● Загрузка модели на Intel GPU..."))
+        self.lbl_status.setWordWrap(True)
         self.lbl_status.setObjectName("status")
         self.lbl_status.setStyleSheet("color: #f9e2af;")
         card_layout.addWidget(self.lbl_status)
 
-        self.lbl_gpu = QLabel("GPU: проверка OpenVINO...")
+        self.lbl_gpu = QLabel(tr("GPU: checking OpenVINO…", "GPU: проверка OpenVINO..."))
         self.lbl_gpu.setObjectName("meta")
         card_layout.addWidget(self.lbl_gpu)
 
@@ -608,15 +609,15 @@ class ArcVoiceApp(QMainWindow):
         self.mic.currentIndexChanged.connect(self.change_source)
         card_layout.addWidget(self.mic)
 
-        uinput_state = "активна (/dev/uinput)" if self.kbd.fd is not None else "только буфер (wl-copy)"
-        self.lbl_hotkey = QLabel(f"Хоткей: Ctrl + Alt + S (KDE Global) · Автовставка: {uinput_state}")
+        uinput_state = tr("active (/dev/uinput)", "активна (/dev/uinput)") if self.kbd.fd is not None else tr("clipboard only (wl-copy)", "только буфер (wl-copy)")
+        self.lbl_hotkey = QLabel(tr(f"Shortcut: Ctrl + Alt + S (KDE Global) · Auto-paste: {uinput_state}", f"Хоткей: Ctrl + Alt + S (KDE Global) · Автовставка: {uinput_state}"))
         self.lbl_hotkey.setObjectName("meta")
         self.lbl_hotkey.setStyleSheet("color: #a6e3a1; font-size: 12px;")
         card_layout.addWidget(self.lbl_hotkey)
 
         layout.addWidget(card)
 
-        self.lbl_transcript = QLabel("Последняя фраза появится здесь...")
+        self.lbl_transcript = QLabel(tr("Your last transcript will appear here…", "Последняя фраза появится здесь..."))
         self.lbl_transcript.setObjectName("transcript")
         self.lbl_transcript.setWordWrap(True)
         self.lbl_transcript.setMinimumHeight(64)
@@ -624,7 +625,7 @@ class ArcVoiceApp(QMainWindow):
         layout.addWidget(self.lbl_transcript)
 
         model_row = QHBoxLayout()
-        model_lbl = QLabel("Модель ASR:")
+        model_lbl = QLabel(tr("ASR model:", "Модель ASR:"))
         model_lbl.setObjectName("meta")
         model_lbl.setMinimumWidth(135)
         self.cmb_model = QComboBox()
@@ -647,13 +648,13 @@ class ArcVoiceApp(QMainWindow):
         layout.addLayout(model_row)
 
         lang_row = QHBoxLayout()
-        lang_lbl = QLabel("Язык:")
+        lang_lbl = QLabel(tr("Language:", "Язык:"))
         lang_lbl.setObjectName("meta")
         lang_lbl.setMinimumWidth(135)
         self.cmb_lang = QComboBox()
-        self.cmb_lang.addItem("Русский (принудительно)", "Russian")
+        self.cmb_lang.addItem(tr("Russian", "Русский (принудительно)"), "Russian")
         self.cmb_lang.addItem("English", "English")
-        self.cmb_lang.addItem("Автоопределение", "")
+        self.cmb_lang.addItem(tr("Auto-detect", "Автоопределение"), "")
         idx_lang = self.cmb_lang.findData(self.qwen_language)
         if idx_lang >= 0:
             self.cmb_lang.setCurrentIndex(idx_lang)
@@ -663,7 +664,7 @@ class ArcVoiceApp(QMainWindow):
         layout.addLayout(lang_row)
 
         ctx_row = QHBoxLayout()
-        ctx_lbl = QLabel("Контекст / термины:")
+        ctx_lbl = QLabel(tr("Context / terms:", "Контекст / термины:"))
         ctx_lbl.setObjectName("meta")
         ctx_lbl.setMinimumWidth(135)
         self.edt_context = QLineEdit()
@@ -676,13 +677,13 @@ class ArcVoiceApp(QMainWindow):
         layout.addLayout(ctx_row)
 
         mode_row = QHBoxLayout()
-        mode_lbl = QLabel("После распознавания:")
+        mode_lbl = QLabel(tr("After recognition:", "После распознавания:"))
         mode_lbl.setObjectName("meta")
         mode_lbl.setMinimumWidth(135)
         self.cmb_paste = QComboBox()
-        self.cmb_paste.addItem("Скопировать + вставить (Ctrl+V)", "ctrl_v")
-        self.cmb_paste.addItem("Скопировать + вставить в терминал (Ctrl+Shift+V)", "ctrl_shift_v")
-        self.cmb_paste.addItem("Только копировать в буфер (wl-copy)", "copy_only")
+        self.cmb_paste.addItem(tr("Copy and paste (Ctrl+V)", "Скопировать + вставить (Ctrl+V)"), "ctrl_v")
+        self.cmb_paste.addItem(tr("Copy and paste into terminal (Ctrl+Shift+V)", "Скопировать + вставить в терминал (Ctrl+Shift+V)"), "ctrl_shift_v")
+        self.cmb_paste.addItem(tr("Copy only (wl-copy)", "Только копировать в буфер (wl-copy)"), "copy_only")
         idx_paste = self.cmb_paste.findData(self.paste_mode)
         if idx_paste >= 0:
             self.cmb_paste.setCurrentIndex(idx_paste)
@@ -693,20 +694,20 @@ class ArcVoiceApp(QMainWindow):
 
         self._sync_qwen_controls_enabled(self.active_model_key)
 
-        self.chk_autostart = QCheckBox("Запускать автоматически при входе в KDE Plasma")
+        self.chk_autostart = QCheckBox(tr("Start automatically when signing in to KDE Plasma", "Запускать автоматически при входе в KDE Plasma"))
         self.chk_autostart.setChecked(AUTOSTART_DESKTOP.exists())
         self.chk_autostart.toggled.connect(self._toggle_autostart)
         layout.addWidget(self.chk_autostart)
 
         btn_row = QHBoxLayout()
-        self.btn_toggle = QPushButton("Запись (Ctrl+Alt+S)")
+        self.btn_toggle = QPushButton(tr("Record (Ctrl+Alt+S)", "Запись (Ctrl+Alt+S)"))
         self.btn_toggle.setObjectName("primary")
         self.btn_toggle.clicked.connect(self.on_hotkey_toggle)
 
-        btn_hide = QPushButton("В трей")
+        btn_hide = QPushButton(tr("Hide to tray", "В трей"))
         btn_hide.clicked.connect(self.hide)
 
-        btn_quit = QPushButton("Выход")
+        btn_quit = QPushButton(tr("Quit", "Выход"))
         btn_quit.setObjectName("danger")
         btn_quit.clicked.connect(self.quit_app)
 
@@ -718,15 +719,15 @@ class ArcVoiceApp(QMainWindow):
 
     def _init_tray(self) -> None:
         self.tray = QSystemTrayIcon(self.icon_ready, self)
-        self.tray.setToolTip("ArcVoice Linux V3 — загрузка...")
+        self.tray.setToolTip(tr("ArcVoice Linux V3 — loading…", "ArcVoice Linux V3 — загрузка..."))
 
         self.tray_menu = QMenu(self)
-        act_show = QAction("Открыть окно", self)
+        act_show = QAction(tr("Open window", "Открыть окно"), self)
         act_show.triggered.connect(self.show_and_raise)
-        act_toggle = QAction("Запись / Стоп (Ctrl+Alt+S)", self)
+        act_toggle = QAction(tr("Record / Stop (Ctrl+Alt+S)", "Запись / Стоп (Ctrl+Alt+S)"), self)
         act_toggle.triggered.connect(self.on_hotkey_toggle)
 
-        self.model_menu = QMenu("Модель ASR", self.tray_menu)
+        self.model_menu = QMenu(tr("ASR model", "Модель ASR"), self.tray_menu)
         self.tray_model_group = QActionGroup(self)
         self.tray_model_group.setExclusive(True)
         for key, spec in MODELS.items():
@@ -739,7 +740,7 @@ class ArcVoiceApp(QMainWindow):
             self.model_menu.addAction(act)
             self.tray_model_actions[key] = act
 
-        act_quit = QAction("Выход", self)
+        act_quit = QAction(tr("Quit", "Выход"), self)
         act_quit.triggered.connect(self.quit_app)
 
         self.tray_menu.addAction(act_show)
@@ -782,7 +783,6 @@ class ArcVoiceApp(QMainWindow):
 
     def _sync_qwen_controls_enabled(self, model_key: str) -> None:
         is_qwen = model_key == "qwen3"
-        self.cmb_lang.setEnabled(True)
         self.edt_context.setEnabled(is_qwen)
 
     def _sync_model_selectors(self, model_key: str) -> None:
@@ -836,7 +836,7 @@ class ArcVoiceApp(QMainWindow):
 
     def _ready_status_text(self) -> str:
         short_name = MODELS[self.active_model_key]["short"]
-        return f"● Готов: {short_name} ({self.active_device})"
+        return tr(f"● Ready: {short_name} ({self.active_device})", f"● Готов: {short_name} ({self.active_device})")
 
     def _toggle_autostart(self, enabled: bool) -> None:
         try:
@@ -846,7 +846,7 @@ class ArcVoiceApp(QMainWindow):
                     "[Desktop Entry]\n"
                     "Type=Application\n"
                     "Name=ArcVoice Linux\n"
-                    "Comment=Local Whisper Speech-to-Text on Intel GPU\n"
+                    "Comment=Local Speech-to-Text on Intel GPU\n"
                     f'Exec=/bin/bash "{BASE_DIR / "launch_linux.sh"}" --minimized\n'
                     f"Icon={ICON_READY_PATH}\n"
                     "Terminal=false\n"
@@ -870,9 +870,9 @@ class ArcVoiceApp(QMainWindow):
     def _on_recording_changed(self, recording: bool) -> None:
         self.tray.setIcon(self.icon_rec if recording else self.icon_ready)
         if recording:
-            self.btn_toggle.setText("Остановить запись")
+            self.btn_toggle.setText(tr("Stop recording", "Остановить запись"))
         else:
-            self.btn_toggle.setText("Запись (Ctrl+Alt+S)")
+            self.btn_toggle.setText(tr("Record (Ctrl+Alt+S)", "Запись (Ctrl+Alt+S)"))
 
     def _on_model_load_started(self) -> None:
         self.manage.setEnabled(False)
@@ -939,7 +939,7 @@ class ArcVoiceApp(QMainWindow):
                 if not self.running:
                     return
                 if not model_path.exists():
-                    raise FileNotFoundError(f"Модель не найдена: {model_path}")
+                    raise FileNotFoundError(tr(f"Model not found: {model_path}", f"Модель не найдена: {model_path}"))
 
                 with self.pipe_lock:
                     if self.pipe is not None:
@@ -955,12 +955,12 @@ class ArcVoiceApp(QMainWindow):
                 if self.running:
                     if has_cache:
                         self.bridge.status_changed.emit(
-                            f"● Загрузка {MODELS[self.active_model_key]['short']} на Intel GPU...",
+                            tr(f"● Loading {MODELS[self.active_model_key]['short']} on Intel GPU…", f"● Загрузка {MODELS[self.active_model_key]['short']} на Intel GPU..."),
                             "#f9e2af",
                         )
                     else:
                         self.bridge.status_changed.emit(
-                            f"● Первый запуск {MODELS[self.active_model_key]['short']}: компиляция шейдеров GPU...",
+                            tr(f"● Compiling GPU shaders for {MODELS[self.active_model_key]['short']}…", f"● Первый запуск {MODELS[self.active_model_key]['short']}: компиляция шейдеров GPU..."),
                             "#f9e2af",
                         )
 
@@ -968,7 +968,7 @@ class ArcVoiceApp(QMainWindow):
                 devices = core.available_devices
                 if not any(d.split(".")[0] == DEVICE for d in devices):
                     raise RuntimeError(
-                        f"Intel Arc GPU не обнаружен в OpenVINO (доступны: {devices}). Fallback на CPU запрещён."
+                        tr(f"OpenVINO GPU unavailable ({devices}). CPU fallback disabled.", f"Intel Arc GPU не обнаружен в OpenVINO (доступны: {devices}). Fallback на CPU запрещён.")
                     )
 
                 gpu_name = core.get_property(DEVICE, "FULL_DEVICE_NAME")
@@ -996,14 +996,14 @@ class ArcVoiceApp(QMainWindow):
 
                 elapsed = time.time() - t0
                 vram_mb = get_process_vram_mb()
-                gpu_info = f"{gpu_name} · VRAM: {vram_mb / 1024:.2f} ГБ" if vram_mb > 0 else gpu_name
+                gpu_info = tr(f"{gpu_name} · VRAM: {vram_mb / 1024:.2f} GiB", f"{gpu_name} · VRAM: {vram_mb / 1024:.2f} ГБ") if vram_mb > 0 else gpu_name
                 self.bridge.gpu_changed.emit(gpu_info)
                 log(
                     f"Model {self.active_model_key} loaded on {DEVICE} ({gpu_name}) "
                     f"in {elapsed:.2f}s | resident VRAM: {vram_mb:.1f} MB"
                 )
                 self.bridge.status_changed.emit(
-                    f"● Готов: {MODELS[self.active_model_key]['short']} ({elapsed:.1f}s, {DEVICE})",
+                    tr(f"● Ready: {MODELS[self.active_model_key]['short']} ({elapsed:.1f}s, {DEVICE})", f"● Готов: {MODELS[self.active_model_key]['short']} ({elapsed:.1f}s, {DEVICE})"),
                     "#a6e3a1",
                 )
                 success = True
@@ -1014,8 +1014,8 @@ class ArcVoiceApp(QMainWindow):
                     self.is_ready = False
                 log(f"Model load error ({self.active_model_key}): {e}")
                 if self.running:
-                    self.bridge.gpu_changed.emit("GPU: ошибка инициализации (fallback на CPU отключён)")
-                    self.bridge.status_changed.emit(f"● Ошибка загрузки: {e}", "#f38ba8")
+                    self.bridge.gpu_changed.emit(tr("Initialization failed (CPU fallback disabled)", "Ошибка инициализации (fallback на CPU отключён)"))
+                    self.bridge.status_changed.emit(tr(f"● Loading failed: {e}", f"● Ошибка загрузки: {e}"), "#f38ba8")
                     play_chime("error")
             finally:
                 self.is_loading_model = False
@@ -1169,7 +1169,7 @@ class ArcVoiceApp(QMainWindow):
 
             self.is_recording = True
             self.bridge.recording_changed.emit(True)
-            self.bridge.status_changed.emit("● Идёт запись...", "#f38ba8")
+            self.bridge.status_changed.emit(tr("● Recording…", "● Идёт запись..."), "#f38ba8")
             play_chime("rec_start")
 
             proc = self.rec_proc
@@ -1204,7 +1204,7 @@ class ArcVoiceApp(QMainWindow):
             return
 
         self.bridge.recording_changed.emit(False)
-        self.bridge.status_changed.emit("● Распознавание (GPU)...", "#89b4fa")
+        self.bridge.status_changed.emit(tr("● Transcribing (GPU)…", "● Распознавание (GPU)..."), "#89b4fa")
         play_chime("rec_stop")
 
         raw = b"".join(self.rec_chunks)
@@ -1229,7 +1229,7 @@ class ArcVoiceApp(QMainWindow):
             with self.pipe_lock:
                 if not self.running or self.pipe is None:
                     if self.running:
-                        self.bridge.status_changed.emit("● Модель не загружена", "#f38ba8")
+                        self.bridge.status_changed.emit(tr("● No model loaded", "● Модель не загружена"), "#f38ba8")
                         play_chime("error")
                     return
                 pipe = self.pipe
@@ -1275,7 +1275,7 @@ class ArcVoiceApp(QMainWindow):
         except Exception as e:
             log(f"Inference error: {e}")
             if self.running:
-                self.bridge.status_changed.emit(f"● Ошибка инференса: {e}", "#f38ba8")
+                self.bridge.status_changed.emit(tr(f"● Recognition failed: {e}", f"● Ошибка инференса: {e}"), "#f38ba8")
                 play_chime("error")
 
     def _paste_text(self, text: str) -> None:
