@@ -1,0 +1,25 @@
+.venv/
+.export_tmp/
+__pycache__/
+*.py[cod]
+models/
+experiments/models/
+cache/
+cache_linux/
+cache_linux_*/
+*.cl_cache
+*.blob
+*.log
+*.wav
+*.m4a
+config_v3.json
+
+# Local migration artifacts
+/README-MIGRATION.md
+/SHA256SUMS
+/.cache/
+/dist/
+/build/
+*.exe
+.env
+.env.*
