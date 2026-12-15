@@ -22,6 +22,7 @@ build:
         - libegl1
         - libwayland-client0
         - libwayland-cursor0
+        - libwayland-server0
         - libxkbcommon0
         - libxkbcommon-x11-0
         - libxcb-cursor0
@@ -56,6 +57,7 @@ build:
         - mesa-libEGL
         - libwayland-client
         - libwayland-cursor
+        - libwayland-server
         - libxkbcommon
         - libxkbcommon-x11
         - xcb-util-cursor
@@ -96,6 +98,7 @@ package:
       - libegl1
       - libwayland-client0
       - libwayland-cursor0
+      - libwayland-server0
       - libxkbcommon0
       - libxkbcommon-x11-0
       - libxcb-cursor0
@@ -129,6 +132,7 @@ package:
       - mesa-libEGL
       - libwayland-client
       - libwayland-cursor
+      - libwayland-server
       - libxkbcommon
       - libxkbcommon-x11
       - xcb-util-cursor

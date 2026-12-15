@@ -17,7 +17,7 @@ if [ "$family" = "apt" ]; then
     apt-get update
     apt-get install -y --no-install-recommends \
         python3 ca-certificates binutils dpkg-dev \
-        libgl1 libegl1 libwayland-client0 libwayland-cursor0 libxkbcommon0 \
+        libgl1 libegl1 libwayland-client0 libwayland-cursor0 libwayland-server0 libxkbcommon0 \
         libxkbcommon-x11-0 libxcb-cursor0 libffi8 libatomic1 libpng16-16t64 \
         libzstd1 ocl-icd-libopencl1 libxcb1 libx11-6 libfontconfig1 libfreetype6 \
         libglib2.0-0t64 libglib2.0-bin libdbus-1-3 zlib1g libstdc++6 libgcc-s1 \
@@ -26,7 +26,7 @@ if [ "$family" = "apt" ]; then
 else
     dnf install -y --setopt=install_weak_deps=False \
         python3 ca-certificates binutils rpm-build \
-        mesa-libGL mesa-libEGL libwayland-client libwayland-cursor libxkbcommon \
+        mesa-libGL mesa-libEGL libwayland-client libwayland-cursor libwayland-server libxkbcommon \
         libxkbcommon-x11 xcb-util-cursor libffi libatomic libpng libzstd ocl-icd \
         libxcb libX11 fontconfig freetype glib2 dbus-libs zlib libstdc++ libgcc \
         pipewire-utils pipewire-pulseaudio pulseaudio-utils wl-clipboard \
