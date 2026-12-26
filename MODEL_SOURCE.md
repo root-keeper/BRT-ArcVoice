@@ -23,3 +23,5 @@ End-to-end remote download, cancellation, HTTP range resume, SHA-256 verificatio
 [circulus/Qwen3-ASR-1.7B-int8-ov](https://huggingface.co/circulus/Qwen3-ASR-1.7B-int8-ov/tree/142e38bf26ca521dd361e833ce3d1d670cfdbae1) has INT8 weights in both graphs. Its original manifest and revision remain under `qwen3.legacy` and `qwen3.legacy_revision` for read-only discovery and import. New downloads always use FqU.
 
 Each snapshot includes the model IR, tokenizer and detokenizer XML/BIN pairs and its own configuration files. No export, quantization or CPU fallback is performed by ArcVoice.
+
+Model weights are excluded from ArcVoice packages and are **not** relicensed under ArcVoice's `GPL-3.0-or-later` license. Upstream model licenses (Whisper: MIT; Qwen3-ASR: Apache-2.0) continue to apply separately.

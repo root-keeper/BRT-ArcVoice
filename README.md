@@ -2,9 +2,17 @@
 
 ArcVoice turns speech into text on a local Intel GPU. After KDE shortcut setup, press **Ctrl+Alt+S** to start a recording and press it again to transcribe. The result can go to the Wayland clipboard or directly into the focused application. The window and tray both support recording and model switching. Use the window for downloads and settings.
 
-The Linux implementation targets KDE Plasma 6 on Wayland with PipeWire. It was verified on Debian forky (Debian 14 development branch) with an Intel Arc B580. Recognition requires an OpenVINO GPU. There is no automatic CPU fallback. The Windows scripts are retained for reference and have not been validated for V3.
+The Linux implementation targets KDE Plasma 6 on Wayland with PipeWire. It was verified on Debian forky (Debian 14 development branch) with an Intel Arc B580. Recognition requires an OpenVINO GPU. There is no automatic CPU fallback.
 
-Other desktops, macOS and other GPU configurations are untested. See [Linux packaging requirements](PACKAGING.md) for runtime dependencies and acceptance tests.
+## Platform support policy
+
+**Linux is the only officially supported platform for BRT™ ArcVoice.**
+
+Windows is **not** on the project roadmap. There are no plans to maintain Windows, fix Windows-specific issues, provide functional parity with Linux, publish regular Windows builds, or release a Windows V3 port. Historical Windows scripts retained in this repository are labeled:
+
+**Experimental / Unsupported — provided as is.**
+
+Other Linux desktops, macOS and other GPU configurations are untested. See [Linux packaging requirements](PACKAGING.md) for runtime dependencies and acceptance tests.
 
 ## Install from Linux packages
 
@@ -98,4 +106,8 @@ Run `QT_QPA_PLATFORM=offscreen uv run --locked python -m unittest discover -v -s
 
 ## Licensing
 
-No project license has been selected. Model terms are separate. Consult the linked model cards and their upstream licenses before redistribution.
+BRT™ ArcVoice is free software licensed under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** — see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+Pre-built Linux binary packages (Debian DEB, Fedora RPM, and portable `.tar.gz`) bundle PySide6 Essentials / shiboken6 / Qt 6.12.0 (`LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only`, with certain Qt submodules under `GPL-3.0-only`). Combined Linux binary distributions are conveyed under **GNU GPL version 3 (`GPL-3.0`)**. Unused CPython `_dbm.so` (Oracle Berkeley DB 6.0.19, `AGPL-3.0`) is stripped from Linux packages. See [LICENSE_AUDIT.md](LICENSE_AUDIT.md) for the full compatibility audit and bundled third-party notices.
+
+Third-party ASR models are **not** bundled and are **not** relicensed under GPL: Whisper Large-v3 Turbo FP16 is under MIT, and Qwen3-ASR 1.7B is under Apache-2.0. Consult [MODEL_SOURCE.md](MODEL_SOURCE.md) and the linked model cards before redistribution. The `BRT™` trademark is not granted by GPLv3 (Section 7(e)).

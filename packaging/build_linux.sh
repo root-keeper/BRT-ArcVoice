@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 ByReT (FqU)
 # Build the Linux stage tree and the portable archive.
 # Does not install the application and does not run install_linux.sh.
 set -euo pipefail

@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 ByReT (FqU)
 # Install, upgrade, launch without models, and remove one package.
 # Run inside the target distribution. Does not run install_linux.sh.
 set -eu

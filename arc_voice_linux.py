@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 ByReT (FqU)
 """
 ArcVoice Linux V3 (Wayland / KDE Plasma 6)
 Local Push-to-Talk Speech-to-Text powered by OpenVINO GenAI (ASRPipeline) on Intel GPU.

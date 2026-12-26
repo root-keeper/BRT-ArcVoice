@@ -7,6 +7,7 @@ version: "3.0.0"
 description: Local speech-to-text for KDE Plasma on an Intel GPU.
 homepage: https://github.com/root-keeper/BRT-ArcVoice
 maintainer: ByReT (FqU) <350175143+root-keeper@users.noreply.github.com>
+license: GPL-3.0-or-later
 
 architectures:
   - x86-64

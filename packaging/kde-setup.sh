@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 ByReT (FqU)
 # Opt-in KDE Plasma shortcut and autostart registration.
 # Not invoked by package maintainer scripts.
 set -eu

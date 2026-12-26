@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 ByReT (FqU)
 """Checksum-verified HF snapshots. Imports are read-only and never become managed files."""
 from contextlib import contextmanager
 import errno

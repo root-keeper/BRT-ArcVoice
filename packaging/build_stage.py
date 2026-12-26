@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 ByReT (FqU)
 """Assemble a symlink-free ArcVoice runtime tree from uv.lock.
 
 The application sources are copied unchanged. install_linux.sh is not run.
@@ -32,7 +34,7 @@ APP_FILES = (
     "icon_ready.png",
     "icon_rec.png",
 )
-DOC_FILES = ("README.md", "PACKAGING.md", "MODEL_SOURCE.md")
+DOC_FILES = ("README.md", "PACKAGING.md", "MODEL_SOURCE.md", "LICENSE", "NOTICE")
 FORBIDDEN_PARTS = {
     ".venv",
     ".git",
@@ -134,6 +136,16 @@ def audit(stage: Path) -> None:
         raise SystemExit(
             f"{highest_path} needs GLIBC_{highest[0]}.{highest[1]}, above Debian 13"
         )
+    dbm_hits = list(stage.rglob("_dbm*.so"))
+    if dbm_hits:
+        raise SystemExit(f"AGPL-3.0 Berkeley DB module leaked into stage: {dbm_hits}")
+    uv_lock = stage / PREFIX / "runtime" / "lib" / "python3.14" / "site-packages" / ".lock"
+    if uv_lock.exists():
+        raise SystemExit(f"uv lock file remained in stage: {uv_lock}")
+    doc = stage / "usr/share/doc/brt-arcvoice"
+    for req in ("LICENSE", "NOTICE", "THIRD-PARTY.txt", "CORRESPONDING-SOURCE.txt"):
+        if not (doc / req).is_file():
+            raise SystemExit(f"missing required license/notice file in stage: {doc / req}")
     print(f"glibc ceiling: {highest} from {highest_path}", flush=True)
 
 
@@ -248,14 +260,17 @@ def collect_licenses(source_python: Path, runtime: Path, doc_dir: Path) -> str:
                 copy_file(entry, licenses_dir / safe_dir / rel)
 
     # PySide6_Essentials and shiboken6 wheels omit full license texts in dist-info.
-    # Copy LGPL-3.0 and GPL-3.0 from Debian common-licenses when present on the build host
-    # (note: base-files provides both in the pinned Debian build containers).
+    # Copy LGPL-3.0, GPL-3.0 (Qt/PySide6), and LGPL-2.1 (NumPy libquadmath) from
+    # Debian common-licenses when present on the build host.
     common_licenses = Path("/usr/share/common-licenses")
     if common_licenses.is_dir():
         for fname in ("LGPL-3", "GPL-3"):
             src_lic = common_licenses / fname
             if src_lic.is_file():
                 copy_file(src_lic, licenses_dir / "qt-pyside6" / f"{fname}.txt")
+        lgpl21 = common_licenses / "LGPL-2.1"
+        if lgpl21.is_file():
+            copy_file(lgpl21, licenses_dir / "numpy-2.5.4" / "LGPL-2.1.txt")
 
     # Also copy OpenVINO top-level license/third-party files if present outside dist-info
     site = runtime / "lib" / "python3.14" / "site-packages"
@@ -270,19 +285,58 @@ def collect_licenses(source_python: Path, runtime: Path, doc_dir: Path) -> str:
     body = "\n".join(rows)
     cpy = "\n".join(copied_notes) if copied_notes else f"CPython {PYTHON_VERSION}  PSF-2.0 (see python.org license)"
     return (
-        "Third-party runtime and Python distributions bundled with BRT ArcVoice.\n"
-        "The application license is undecided and is not selected here.\n"
-        "Full license texts and notices are placed under licenses/ and inside each\n"
-        "wheel's dist-info directory.\n\n"
-        "Qt / PySide6 Essentials / shiboken6 are dynamically linked under LGPL-3.0\n"
-        "(with GPL/commercial options upstream). Corresponding Qt/PySide6 sources\n"
-        "are available from https://download.qt.io/ and https://pypi.org/project/PySide6-Essentials/.\n"
-        "Model weights are not included; model licenses are separate (Whisper: MIT,\n"
-        "Qwen3-ASR: Apache-2.0).\n\n"
+        "Third-party runtime and Python distributions bundled with BRT™ ArcVoice.\n"
+        "BRT™ ArcVoice source code is licensed under GPL-3.0-or-later (see LICENSE).\n"
+        "Combined Linux binary packages bundling Qt/PySide6 6.12.0 are distributed\n"
+        "under GNU GPL version 3 (GPL-3.0). Third-party components retain their\n"
+        "original licenses under licenses/ and inside each wheel's dist-info.\n\n"
+        "Unused CPython lib-dynload/_dbm.cpython-314-x86_64-linux-gnu.so (Oracle\n"
+        "Berkeley DB 6.0.19, AGPL-3.0) is stripped from this package.\n"
+        "Model weights are not included and are NOT relicensed under GPL\n"
+        "(Whisper: MIT, Qwen3-ASR: Apache-2.0).\n\n"
         "## Python Runtime\n"
         f"{cpy}\n\n"
         "## Bundled Python Distributions\n"
         f"{body}\n"
+    )
+
+
+def corresponding_source_notice() -> str:
+    return (
+        "BRT™ ArcVoice 3.0.0 — Corresponding Source & Modification Notice\n"
+        "================================================================\n\n"
+        "BRT™ ArcVoice source code is licensed under GNU GPL v3.0 or later\n"
+        "(SPDX-License-Identifier: GPL-3.0-or-later). Combined Linux binary\n"
+        "distributions bundling PySide6/Qt 6.12.0 are conveyed under GNU GPL v3.0.\n\n"
+        "1. Application source & build scripts:\n"
+        "   https://github.com/root-keeper/BRT-ArcVoice\n"
+        "   Build config: brt-build.yml, packaging/build_linux.sh, packaging/build_stage.py, uv.lock\n\n"
+        "2. Modifying the application and replacing libraries:\n"
+        "   - Application Python sources (.py) are installed uncompiled under\n"
+        "     /usr/lib/brt-arcvoice/app/ (or inside the portable archive) and can\n"
+        "     be edited directly.\n"
+        "   - Shared libraries (.so) for Qt/PySide6/shiboken6, OpenVINO, NumPy,\n"
+        "     libgfortran, libquadmath, OpenBLAS, and CPython are dynamically linked\n"
+        "     under /usr/lib/brt-arcvoice/runtime/ and may be replaced.\n\n"
+        "3. Upstream source references for bundled components (exact versions):\n"
+        f"   - CPython {PYTHON_VERSION} (python-build-standalone): https://www.python.org/ftp/python/{PYTHON_VERSION}/\n"
+        "     and https://github.com/astral-sh/python-build-standalone\n"
+        "     (includes OpenSSL 3.5.9, SQLite 3.54.1, expat 2.11.0, ncurses 6.5;\n"
+        "     unused _dbm.so / Berkeley DB 6.0.19 AGPL-3.0 is stripped).\n"
+        "   - Qt 6.12.0 / PySide6 Essentials 6.12.0 / shiboken6 6.12.0:\n"
+        "     https://download.qt.io/archive/qt/6.12/ and https://code.qt.io/pyside/pyside-setup.git\n"
+        "   - OpenVINO 2026.4.1 / GenAI 2026.4.1.0 / Tokenizers 2026.4.1.0 / Telemetry 2025.2.0:\n"
+        "     https://github.com/openvinotoolkit/openvino\n"
+        "     https://github.com/openvinotoolkit/openvino.genai\n"
+        "     https://github.com/openvinotoolkit/openvino_tokenizers\n"
+        "     https://github.com/openvinotoolkit/telemetry\n"
+        "   - NumPy 2.5.4 (incl. OpenBLAS, libgfortran, libquadmath):\n"
+        "     https://github.com/numpy/numpy and https://github.com/OpenMathLib/OpenBLAS\n"
+        "     and https://gcc.gnu.org/\n\n"
+        "4. Note on public release redistribution:\n"
+        "   Per GPLv3 Section 6(d), any public redistribution of combined binaries\n"
+        "   should host matching upstream source tarballs on the same distribution\n"
+        "   server or provide a 3-year written offer under GPLv3 Section 6(b).\n"
     )
 
 
@@ -312,6 +366,7 @@ def main() -> None:
     )
     for relative in (
         "lib/python3.14/lib-dynload/_tkinter.cpython-314-x86_64-linux-gnu.so",
+        "lib/python3.14/lib-dynload/_dbm.cpython-314-x86_64-linux-gnu.so",
         "lib/python3.14/tkinter",
         "lib/python3.14/idlelib",
         "lib/python3.14/turtledemo",
@@ -425,8 +480,12 @@ StartupNotify=false
         shutil.rmtree(cache)
     for compiled in list(runtime.rglob("*.pyc")):
         compiled.unlink()
+    uv_lock = site / ".lock"
+    if uv_lock.exists():
+        uv_lock.unlink()
     flatten_symlinks(STAGE)
     write_text(doc / "THIRD-PARTY.txt", collect_licenses(source_python, runtime, doc), 0o644)
+    write_text(doc / "CORRESPONDING-SOURCE.txt", corresponding_source_notice(), 0o644)
     report = ldd_plugin_report(STAGE)
     write_text(doc / "wayland-ldd.txt", report + "\n", 0o644)
     normalize_modes(STAGE)
@@ -497,10 +556,14 @@ exec "$ROOT/usr/lib/brt-arcvoice/runtime/bin/python3.14" \\
 """,
         0o755,
     )
+    for name in ("LICENSE", "NOTICE", "THIRD-PARTY.txt", "CORRESPONDING-SOURCE.txt"):
+        copy_file(doc / name, extracted / name)
+        (extracted / name).chmod(0o644)
     write_text(
         extracted / "README-PORTABLE.txt",
         Path(PACKAGING / "HOST-REQUIREMENTS.txt").read_text(encoding="utf-8")
-        + "\nRun ./arc-voice from this directory. This archive is not a V3 Windows build.\n",
+        + "\nRun ./arc-voice from this directory.\n"
+        + "Linux is the only officially supported platform. This archive is not a Windows build.\n",
         0o644,
     )
     DIST.mkdir(parents=True, exist_ok=True)

@@ -36,8 +36,15 @@ entry. Package installation does not run it and does not run install_linux.sh.
 Removing the package does not delete ~/.config/arcvoice or
 ~/.local/share/arcvoice.
 
-The project license has not been selected. Third-party license summaries and
-copied texts are placed under /usr/share/doc/brt-arcvoice/THIRD-PARTY.txt and
-/usr/share/doc/brt-arcvoice/licenses/ (as well as inside each bundled
-distribution's dist-info directory). Model licenses are separate and no model
-weights are included.
+BRT™ ArcVoice source code is licensed under GNU General Public License v3.0
+or later (GPL-3.0-or-later). Combined Linux binary packages bundling
+PySide6/Qt 6.12.0 are distributed under GNU GPL v3.0 (GPL-3.0). Unused
+CPython _dbm.so (Oracle Berkeley DB 6.0.19, AGPL-3.0) is stripped from these
+packages. License texts, copyright notices, and Corresponding Source
+information are placed under /usr/share/doc/brt-arcvoice/ (LICENSE, NOTICE,
+THIRD-PARTY.txt, CORRESPONDING-SOURCE.txt, licenses/) and inside each
+bundled distribution's dist-info directory. Model weights are excluded and
+are NOT relicensed under GPL (Whisper: MIT, Qwen3-ASR: Apache-2.0).
+
+Linux is the only officially supported platform. Windows is not on the
+project roadmap.

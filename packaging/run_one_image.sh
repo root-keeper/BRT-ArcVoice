@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 ByReT (FqU)
 # Package and accept one BRT-Build environment. The runtime stage is already built.
 set -eu
 env_name="$1"
