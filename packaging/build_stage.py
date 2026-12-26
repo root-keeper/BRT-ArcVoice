@@ -34,7 +34,7 @@ APP_FILES = (
     "icon_ready.png",
     "icon_rec.png",
 )
-DOC_FILES = ("README.md", "PACKAGING.md", "MODEL_SOURCE.md", "LICENSE", "NOTICE")
+DOC_FILES = ("README.md", "PACKAGING.md", "MODEL_SOURCE.md", "LICENSE", "NOTICE", "CORRESPONDING-SOURCE.txt")
 FORBIDDEN_PARTS = {
     ".venv",
     ".git",
@@ -301,45 +301,6 @@ def collect_licenses(source_python: Path, runtime: Path, doc_dir: Path) -> str:
     )
 
 
-def corresponding_source_notice() -> str:
-    return (
-        "BRT™ ArcVoice 3.0.0 — Corresponding Source & Modification Notice\n"
-        "================================================================\n\n"
-        "BRT™ ArcVoice source code is licensed under GNU GPL v3.0 or later\n"
-        "(SPDX-License-Identifier: GPL-3.0-or-later). Combined Linux binary\n"
-        "distributions bundling PySide6/Qt 6.12.0 are conveyed under GNU GPL v3.0.\n\n"
-        "1. Application source & build scripts:\n"
-        "   https://github.com/root-keeper/BRT-ArcVoice\n"
-        "   Build config: brt-build.yml, packaging/build_linux.sh, packaging/build_stage.py, uv.lock\n\n"
-        "2. Modifying the application and replacing libraries:\n"
-        "   - Application Python sources (.py) are installed uncompiled under\n"
-        "     /usr/lib/brt-arcvoice/app/ (or inside the portable archive) and can\n"
-        "     be edited directly.\n"
-        "   - Shared libraries (.so) for Qt/PySide6/shiboken6, OpenVINO, NumPy,\n"
-        "     libgfortran, libquadmath, OpenBLAS, and CPython are dynamically linked\n"
-        "     under /usr/lib/brt-arcvoice/runtime/ and may be replaced.\n\n"
-        "3. Upstream source references for bundled components (exact versions):\n"
-        f"   - CPython {PYTHON_VERSION} (python-build-standalone): https://www.python.org/ftp/python/{PYTHON_VERSION}/\n"
-        "     and https://github.com/astral-sh/python-build-standalone\n"
-        "     (includes OpenSSL 3.5.9, SQLite 3.54.1, expat 2.11.0, ncurses 6.5;\n"
-        "     unused _dbm.so / Berkeley DB 6.0.19 AGPL-3.0 is stripped).\n"
-        "   - Qt 6.12.0 / PySide6 Essentials 6.12.0 / shiboken6 6.12.0:\n"
-        "     https://download.qt.io/archive/qt/6.12/ and https://code.qt.io/pyside/pyside-setup.git\n"
-        "   - OpenVINO 2026.4.1 / GenAI 2026.4.1.0 / Tokenizers 2026.4.1.0 / Telemetry 2025.2.0:\n"
-        "     https://github.com/openvinotoolkit/openvino\n"
-        "     https://github.com/openvinotoolkit/openvino.genai\n"
-        "     https://github.com/openvinotoolkit/openvino_tokenizers\n"
-        "     https://github.com/openvinotoolkit/telemetry\n"
-        "   - NumPy 2.5.4 (incl. OpenBLAS, libgfortran, libquadmath):\n"
-        "     https://github.com/numpy/numpy and https://github.com/OpenMathLib/OpenBLAS\n"
-        "     and https://gcc.gnu.org/\n\n"
-        "4. Note on public release redistribution:\n"
-        "   Per GPLv3 Section 6(d), any public redistribution of combined binaries\n"
-        "   should host matching upstream source tarballs on the same distribution\n"
-        "   server or provide a 3-year written offer under GPLv3 Section 6(b).\n"
-    )
-
-
 def main() -> None:
     uv = shutil.which("uv")
     if not uv:
@@ -485,7 +446,6 @@ StartupNotify=false
         uv_lock.unlink()
     flatten_symlinks(STAGE)
     write_text(doc / "THIRD-PARTY.txt", collect_licenses(source_python, runtime, doc), 0o644)
-    write_text(doc / "CORRESPONDING-SOURCE.txt", corresponding_source_notice(), 0o644)
     report = ldd_plugin_report(STAGE)
     write_text(doc / "wayland-ldd.txt", report + "\n", 0o644)
     normalize_modes(STAGE)

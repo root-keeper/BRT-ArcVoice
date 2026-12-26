@@ -1,0 +1,165 @@
+BRT™ ArcVoice 3.0.0 — Corresponding Source & Modification Notice
+================================================================
+
+License scope:
+- BRT™ ArcVoice source code is licensed under GNU General Public License v3.0
+  or later (SPDX-License-Identifier: GPL-3.0-or-later).
+- Combined Linux binary packages (Debian DEB, Fedora RPM, and portable tar.gz)
+  bundle PySide6 Essentials 6.12.0, shiboken6 6.12.0, and Qt 6.12.0 libraries
+  (upstream: LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only, with selected Qt
+  submodules under GPL-3.0-only). When conveyed together, the combined binary
+  work is distributed under GNU GPL version 3 (GPL-3.0).
+
+See LICENSE and NOTICE for full license text and copyright notices.
+
+-------------------------------------------------------------------------------
+1. Application Source, Packaging Scripts & Build Instructions
+-------------------------------------------------------------------------------
+
+Application source repository:
+  https://github.com/root-keeper/BRT-ArcVoice
+  (match the release tag, commit SHA, or branch corresponding to this build)
+
+Build and packaging files included in the repository:
+  - brt-build.yml
+  - pyproject.toml
+  - uv.lock
+  - packaging/build_linux.sh
+  - packaging/build_stage.py
+  - packaging/packaging_check.py
+  - packaging/kde-setup.sh
+
+Packaging engine:
+  - root-keeper/BRT-Build (v1.0.0 / tag v1) pinned at commit:
+    cbf4efdd97b1e7118942059c5dd51e171f920c1182796f21ecec9c47bf3d50e0
+
+Rebuilding the Linux stage tree and portable archive:
+  bash packaging/build_linux.sh
+
+  packaging/build_linux.sh downloads and verifies uv 0.13.10 by SHA-256,
+  installs managed CPython 3.14.10, exports locked dependencies from uv.lock
+  with SHA-256 hashes, installs binary wheels into packaging/stage, runs the
+  offline unit/lifecycle suite and import check, and produces
+  dist/brt-arcvoice-3.0.0-linux-x86_64.tar.gz.
+
+  DEB (Debian 13 Trixie, Debian 14 Forky) and RPM (Fedora 45) packages are
+  assembled from packaging/stage via BRT-Build (nFPM 2.49.2) using
+  packaging/run_one_image.sh and brt-build.yml.
+
+Upstream patches / binary modifications:
+  - No custom source patches are applied by BRT™ ArcVoice to CPython, Qt,
+    PySide6, shiboken6, OpenVINO, or NumPy.
+  - Unused CPython extension lib/python3.14/lib-dynload/
+    _dbm.cpython-314-x86_64-linux-gnu.so (which embeds Oracle Berkeley DB
+    6.0.19 under AGPL-3.0-only) and unused Tkinter/IDLE/ensurepip modules are
+    removed during staging in packaging/build_stage.py.
+  - The empty 0-byte site-packages/.lock file created by uv is removed before
+    packaging.
+
+-------------------------------------------------------------------------------
+2. Right to Modify & Replace Shared Libraries (GPLv3 §6, LGPLv3 §4)
+-------------------------------------------------------------------------------
+
+- Application Python sources (.py) are installed uncompiled under
+  /usr/lib/brt-arcvoice/app/ (or inside the extracted portable archive) and may
+  be modified directly.
+- Shared libraries (.so) under /usr/lib/brt-arcvoice/runtime/ (CPython, Qt,
+  PySide6, shiboken6, OpenVINO, OpenVINO GenAI, OpenVINO Tokenizers, NumPy,
+  OpenBLAS, libgfortran, libquadmath) are dynamically linked and may be
+  replaced with interface-compatible versions.
+
+-------------------------------------------------------------------------------
+3. Exact Upstream Corresponding Source Locations
+-------------------------------------------------------------------------------
+
+All links below point to the exact version, tag, release, or commit used to
+build the bundled components (OS system libraries declared as DEB/RPM
+dependencies are excluded as System Libraries under GPLv3 §1 and §6).
+
+CPython 3.14.10 (PSF-2.0):
+  - Source archive:
+    https://www.python.org/ftp/python/3.14.10/Python-3.14.10.tar.xz
+  - CPython release tag v3.14.10:
+    https://github.com/python/cpython/releases/tag/v3.14.10
+  - python-build-standalone build 20261124 (build scripts & patches for the
+    distributed binary, including statically linked dependencies):
+    https://github.com/astral-sh/python-build-standalone/releases/tag/20261124
+  - Bundled static OpenSSL 3.5.9 (Apache-2.0):
+    https://github.com/openssl/openssl/releases/tag/openssl-3.5.9
+  - Other static CPython dependencies (SQLite 3.54.1, expat 2.11.0,
+    ncurses 6.5, libffi, zlib, bzip2, xz/liblzma, zstd, libedit, mpdecimal,
+    libuuid, HACL*) are built from the exact pinned definitions in
+    python-build-standalone release 20261124 above.
+
+Qt 6.12.0 / PySide6 Essentials 6.12.0 / shiboken6 6.12.0
+(LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only; selected Qt submodules GPL-3.0-only):
+  - PySide6 / shiboken6 tag v6.12.0:
+    https://code.qt.io/cgit/pyside/pyside-setup.git/tag/?h=v6.12.0
+  - Qt 6.12.0 supermodule tag v6.12.0:
+    https://github.com/qt/qt5/tree/v6.12.0
+  - Qt 6.12.0 qtbase tag v6.12.0:
+    https://github.com/qt/qtbase/tree/v6.12.0
+  - Official Qt 6.12.0 & Qt for Python source archives:
+    https://download.qt.io/official_releases/qt/6.12/6.12.0/single/
+    https://download.qt.io/official_releases/QtForPython/pyside6/
+  - Bundled ICU 73.2 (Unicode/ICU License):
+    https://github.com/unicode-org/icu/releases/tag/release-73-2
+
+OpenVINO 2026.4.1 suite (Apache-2.0):
+  - openvino 2026.4.1 (build 22982, commit e213a147257):
+    https://github.com/openvinotoolkit/openvino/releases/tag/2026.4.1
+    https://github.com/openvinotoolkit/openvino/commit/e213a147257
+  - openvino-genai 2026.4.1.0 (build 3408, commit ab01d1771e4):
+    https://github.com/openvinotoolkit/openvino.genai/releases/tag/2026.4.1.0
+    https://github.com/openvinotoolkit/openvino.genai/commit/ab01d1771e4
+  - openvino-tokenizers 2026.4.1.0 (build 738, commit 9bfda529607):
+    https://github.com/openvinotoolkit/openvino_tokenizers/releases/tag/2026.4.1.0
+    https://github.com/openvinotoolkit/openvino_tokenizers/commit/9bfda529607
+  - openvino-telemetry 2025.2.0:
+    https://github.com/openvinotoolkit/telemetry/tree/releases/2025/2
+    https://pypi.org/project/openvino-telemetry/2025.2.0/
+
+NumPy 2.5.4 & bundled numpy.libs/ native libraries:
+  - numpy 2.5.4 (BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0):
+    https://github.com/numpy/numpy/releases/tag/v2.5.4
+  - OpenBLAS 0.3.34 (BSD-3-Clause, bundled as libscipy_openblas64_*.so):
+    https://github.com/OpenMathLib/OpenBLAS/releases/tag/v0.3.34
+    (wheel build recipe: https://github.com/MacPython/openblas-libs)
+  - libgfortran (GPL-3.0-or-later WITH GCC-exception-3.1, ABI GFORTRAN_8) and
+    libquadmath (LGPL-2.1-or-later, ABI QUADMATH_1.0/1.1) as bundled inside the
+    official PyPA manylinux numpy==2.5.4 wheel:
+    https://gcc.gnu.org/git/?p=gcc.git
+    https://ftp.gnu.org/gnu/gcc/
+
+-------------------------------------------------------------------------------
+4. GPLv3 §6(d) Network Distribution Compliance
+-------------------------------------------------------------------------------
+
+Under GNU GPL v3.0 Section 6(d), when object code is conveyed by offering
+access from a network server (such as GitHub Releases), Corresponding Source
+may be hosted on the same server or on a different server (operated by the
+distributor or a third party) that supports equivalent free copying facilities
+(no fee, special password, or key), provided clear directions saying where to
+find the Corresponding Source are maintained alongside the object code.
+
+The distributor remains obligated under GPLv3 §6(d) to ensure that the
+referenced Corresponding Source remains available for as long as the binary
+packages continue to be conveyed. If an upstream third-party host ceases to
+provide equivalent access for a referenced version, the distributor must mirror
+the affected source archive at an equivalent location and update these
+directions.
+
+Note: The 3-year written offer mechanism under GPLv3 Section 6(b) applies to
+object code conveyed in or embodied in a physical product (including physical
+distribution media), not as a general substitute for network distribution under
+Section 6(d).
+
+-------------------------------------------------------------------------------
+5. Excluded ASR Models (Separate Licenses)
+-------------------------------------------------------------------------------
+
+ASR model weights are not included in this repository or in any binary package
+and are NOT covered by GPL:
+  - OpenVINO/whisper-large-v3-turbo-fp16-ov (from openai/whisper-large-v3-turbo): MIT
+  - FqU/Qwen3-ASR-1.7B-OpenVINO-FP16-INT8 (from Qwen/Qwen3-ASR-1.7B): Apache-2.0
+  - circulus/Qwen3-ASR-1.7B-int8-ov (legacy read-only import): Apache-2.0

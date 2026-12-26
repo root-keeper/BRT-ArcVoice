@@ -106,7 +106,7 @@ Run `QT_QPA_PLATFORM=offscreen uv run --locked python -m unittest discover -v -s
 
 ## Licensing
 
-BRT™ ArcVoice is free software licensed under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** — see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+BRT™ ArcVoice is free software licensed under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** — see [LICENSE](LICENSE), [NOTICE](NOTICE), and [CORRESPONDING-SOURCE.txt](CORRESPONDING-SOURCE.txt).
 
 Pre-built Linux binary packages (Debian DEB, Fedora RPM, and portable `.tar.gz`) bundle PySide6 Essentials / shiboken6 / Qt 6.12.0 (`LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only`, with certain Qt submodules under `GPL-3.0-only`). Combined Linux binary distributions are conveyed under **GNU GPL version 3 (`GPL-3.0`)**. Unused CPython `_dbm.so` (Oracle Berkeley DB 6.0.19, `AGPL-3.0`) is stripped from Linux packages. See [LICENSE_AUDIT.md](LICENSE_AUDIT.md) for the full compatibility audit and bundled third-party notices.
 

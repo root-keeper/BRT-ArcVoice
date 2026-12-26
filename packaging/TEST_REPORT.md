@@ -8,18 +8,18 @@ Inference architecture (`openvino_genai.ASRPipeline`, GPU-only, separate caches)
 Checksums for the final rebuilt artifacts:
 
 ```
-ae6bb570a6e21c0c0c71817b54964874efa4db452fccda5895be10545258bfce  brt-arcvoice-3.0.0-linux-x86_64.tar.gz
-3243a055d6dfae229e311b8965ec6805e18dd929d90f0b6b6cd10c2264c106ea  brt-arcvoice_3.0.0_debian-13_amd64.deb
-0b42d2674b7d70e8229bcd15ebf39daf4f60e2ea869dc1d5819246dd367d0381  brt-arcvoice_3.0.0_debian-14_amd64.deb
-a95dde5f8afaa9c2fca8b6404cbc1d6386e1eedfb814d391f4d4368131d6d58f  brt-arcvoice-3.0.0-1.fedora-45.x86_64.rpm
+9e87fe52ccf5406885ecf4e9819834b8765b4bcc56e2d62ae55663de0fe11012  brt-arcvoice-3.0.0-linux-x86_64.tar.gz
+f55849f315a281fad7173071c59359f174fa96bdff769be8ca651355bf926a20  brt-arcvoice_3.0.0_debian-13_amd64.deb
+33627bcf9b0623bcc1094f6ec79b1b838547d0a107e99264686b1fd6c1c2febb  brt-arcvoice_3.0.0_debian-14_amd64.deb
+0654ccd252e0ae7e740a9ca53090de13661786330c7b628d9db3c1f12cf4274e  brt-arcvoice-3.0.0-1.fedora-45.x86_64.rpm
 ```
 
 | Artifact | Size (bytes) | Environment |
 | --- | ---: | --- |
-| `brt-arcvoice_3.0.0_debian-13_amd64.deb` | 209756944 | Debian 13.8 Trixie, glibc 2.41, `debian@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2` |
-| `brt-arcvoice_3.0.0_debian-14_amd64.deb` | 209756958 | Debian testing Forky snapshot 2026-11-23, glibc 2.43, `debian@sha256:f3671d5a279b1ae356c7318ce6cdb84c600c2063d708ee97d3cce607bebfb85a` |
-| `brt-arcvoice-3.0.0-1.fedora-45.x86_64.rpm` | 216182154 | Fedora 45, glibc 2.44, `docker.io/library/fedora@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c` |
-| `brt-arcvoice-3.0.0-linux-x86_64.tar.gz` | 203933508 | assembled on Debian forky build host, same stage as the packages |
+| `brt-arcvoice_3.0.0_debian-13_amd64.deb` | 209759336 | Debian 13.8 Trixie, glibc 2.41, `debian@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2` |
+| `brt-arcvoice_3.0.0_debian-14_amd64.deb` | 209759380 | Debian testing Forky snapshot 2026-11-23, glibc 2.43, `debian@sha256:f3671d5a279b1ae356c7318ce6cdb84c600c2063d708ee97d3cce607bebfb85a` |
+| `brt-arcvoice-3.0.0-1.fedora-45.x86_64.rpm` | 216184715 | Fedora 45, glibc 2.44, `docker.io/library/fedora@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c` |
+| `brt-arcvoice-3.0.0-linux-x86_64.tar.gz` | 203940435 | assembled on Debian forky build host, same stage as the packages |
 
 The payload bundles CPython 3.14.10 (with unused `_dbm.cpython-314-x86_64-linux-gnu.so` / Berkeley DB 6.0.19 AGPL-3.0 stripped), PySide6 Essentials 6.12.0, shiboken6 6.12.0, OpenVINO 2026.4.1, OpenVINO GenAI 2026.4.1.0, OpenVINO Tokenizers 2026.4.1.0, OpenVINO Telemetry 2025.2.0 and NumPy 2.5.4 from `uv.lock`, with `glibc` ceiling `2.34` (`PySide6/QtCore.abi3.so`). RPM header reports `LICENSE=GPL-3.0-or-later`.
 
@@ -35,7 +35,7 @@ Zero model weights, caches, `__pycache__`, `.pyc`, logs, audio files, tokens, `c
 
 ## What passed
 
-- Unit and Qt offscreen lifecycle suite (`QT_QPA_PLATFORM=offscreen ... unittest discover -v -s . -p test_*.py`): **24 tests, OK** (`0.431s` inside `build_linux.sh`).
+- Unit and Qt offscreen lifecycle suite (`QT_QPA_PLATFORM=offscreen ... unittest discover -v -s . -p test_*.py`): **24 tests, OK** (`0.457s` inside `build_linux.sh`).
 - `packaging/run_one_image.sh` + `packaging/accept.sh` + `brt_build.py verify` in each pinned container:
   - Debian 13: `accept-ok deb`, `DEB install, run, and removal checks passed`, `image-ok debian-13`.
   - Debian 14: `accept-ok deb`, `DEB install, run, and removal checks passed`, `image-ok debian-14`.
@@ -60,7 +60,7 @@ Zero model weights, caches, `__pycache__`, `.pyc`, logs, audio files, tokens, `c
 - Live PipeWire microphone speech capture into interactive `Ctrl+V` / `Ctrl+Shift+V` target applications.
 - Real host test without `/dev/uinput` write permission (copy-only path was verified in unit tests).
 - Boot and interactive test inside `BRT-Debian14-QA` VM.
-- Fresh GitHub Actions CI run on `dev/release-readiness-v3` (branch not pushed).
+- GitHub Actions CI run `51904540648` on PR #2 (commit `1512e968d6`): all 3 `Validate` jobs and all 4 build/package/install/verify steps passed; upload steps failed solely due to `Artifact storage quota has been hit` (10 unexpired Dec 15 artifacts occupying 1,991 MB on the private repo).
 
 ## Platform policy
 
