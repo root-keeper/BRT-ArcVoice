@@ -1,7 +1,7 @@
 {
   "qwen3": {
     "repo": "FqU/Qwen3-ASR-1.7B-OpenVINO-FP16-INT8",
-    "revision": "main",
+    "revision": "a99850c0b1778aa3bc8172d389f17ad4a22a9fef",
     "snapshot": "fp16-int8-bb0740b326c4a687",
     "files": {
       "added_tokens.json": [

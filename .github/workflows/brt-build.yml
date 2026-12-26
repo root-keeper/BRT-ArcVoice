@@ -17,9 +17,10 @@ permissions:
 jobs:
   debian-13:
     name: Debian 13 DEB
+    # Reusable workflow declares contents: write on its publish job even when publish is false.
     permissions:
       contents: write
-    uses: root-keeper/BRT-Build/.github/workflows/reusable-build.yml@v1
+    uses: root-keeper/BRT-Build/.github/workflows/reusable-build.yml@cbf4efdd97b1e7118942059c5dd51e171f920c1182796f21ecec9c47bf3d50e0 # v1
     with:
       config: brt-build.yml
       deb: true
@@ -33,9 +34,10 @@ jobs:
 
   debian-14:
     name: Debian 14 DEB
+    # Reusable workflow declares contents: write on its publish job even when publish is false.
     permissions:
       contents: write
-    uses: root-keeper/BRT-Build/.github/workflows/reusable-build.yml@v1
+    uses: root-keeper/BRT-Build/.github/workflows/reusable-build.yml@cbf4efdd97b1e7118942059c5dd51e171f920c1182796f21ecec9c47bf3d50e0 # v1
     with:
       config: brt-build.yml
       deb: true
@@ -49,9 +51,10 @@ jobs:
 
   fedora-45:
     name: Fedora 45 RPM
+    # Reusable workflow declares contents: write on its publish job even when publish is false.
     permissions:
       contents: write
-    uses: root-keeper/BRT-Build/.github/workflows/reusable-build.yml@v1
+    uses: root-keeper/BRT-Build/.github/workflows/reusable-build.yml@cbf4efdd97b1e7118942059c5dd51e171f920c1182796f21ecec9c47bf3d50e0 # v1
     with:
       config: brt-build.yml
       deb: false
@@ -65,6 +68,8 @@ jobs:
 
   portable:
     name: Portable Linux archive
+    permissions:
+      contents: read
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     container:

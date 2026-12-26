@@ -1,6 +1,6 @@
 # Linux packaging handoff
 
-The tested target is Debian forky x86-64, KDE Plasma 6 Wayland, PipeWire and Intel Arc B580. Windows scripts are historical. Other desktops, architectures and GPU stacks need separate qualification. No package format has been chosen.
+The tested target is Debian forky x86-64, KDE Plasma 6 Wayland, PipeWire and Intel Arc B580. Windows scripts are historical. Other desktops, architectures and GPU stacks need separate qualification. Linux packaging is implemented with BRT-Build (`brt-build.yml`, `.github/workflows/brt-build.yml`, `packaging/`) for Debian 13 Trixie amd64 DEB, Debian 14 Forky testing amd64 DEB, Fedora 45 x86_64 RPM and a portable Linux x86_64 `.tar.gz`. CI publishing remains disabled (`publish: false`).
 
 ## Runtime inventory
 
@@ -20,11 +20,12 @@ The tested target is Debian forky x86-64, KDE Plasma 6 Wayland, PipeWire and Int
 - The checkout launcher expects a sibling .venv and the installer assumes writable source files and a logged-in KDE user. Adapt both entry points to stable installed paths. Do not execute install_linux.sh in a package maintainer script. It writes user files, changes shortcuts and can restart a user service. Keep shortcut registration and autostart opt-in.
 - Preserve the desktop identifiers arc-voice.desktop and arcvoice-toggle.desktop and the per-user arc_voice.sock and arc_voice.lock runtime paths. Allow access to the Wayland and PipeWire sockets, session bus, GPU and user-selected directories. Sandboxed formats need explicit integration tests for these interfaces and host command execution.
 - Exclude weights, partial transfers, compiled blobs, caches, personal configuration, logs, recordings, export folders, the development environment and Git history. Do not remove XDG data or imported folders on upgrade or uninstall. Budget about 3.74 GiB for both primary downloads plus several GiB for compiled caches.
-- Review third-party redistribution notices before shipping. The project license is undecided. Model licenses are separate. See [model provenance](MODEL_SOURCE.md) for the pending Qwen revision check.
+- Review third-party redistribution notices before shipping. `packaging/build_stage.py` generates `usr/share/doc/brt-arcvoice/THIRD-PARTY.txt` and copies bundled license/notice texts (CPython PSF-2.0, NumPy, OpenVINO/GenAI/Tokenizers/Telemetry Apache-2.0 + third-party lists, and Qt/PySide6 LGPL-3.0 / GPL-3.0 from `/usr/share/common-licenses` when available) into `usr/share/doc/brt-arcvoice/licenses/`. The project license is undecided. Model licenses are separate.
+- Known upstream packaging limitation: BRT-Build v1 (`nFPM 2.49.2`) emits file entries only (`iter_stage_files`), so Fedora RPM removal deletes all packaged files but can leave empty directories under `/usr/lib/brt-arcvoice`. No dangerous `rm -rf` maintainer script is added; fixing this properly belongs upstream in `root-keeper/BRT-Build` by emitting `type: dir` entries.
 
 ## Acceptance checks for the packaged build
 
 1. Run as an ordinary user with fresh XDG config, cache and data directories. Confirm first launch without models, English and Russian UI, tray visibility, single-instance behavior and graceful exit.
 2. Import both verified snapshots offline. Switch through window and tray, check separate caches, GPU memory release, saved context and language after restart. Check failure reporting with no GPU.
-3. After the FqU revision is pinned, test HTTPS download, interruption, resume, digest rejection, confirmation and deletion using disposable data. Verify imported files remain unchanged.
+3. Test HTTPS download from the pinned FqU revision (`a99850c0b1778aa3bc8172d389f17ad4a22a9fef`), interruption, resume, digest rejection, confirmation and deletion using disposable data. Verify imported files remain unchanged.
 4. Test the default and selected microphones, both paste shortcuts and copy-only mode without uinput. Verify physical Ctrl+Alt+S in a disposable KDE session, login startup, upgrades and removal. Check that the installed helper resolves the installed application.

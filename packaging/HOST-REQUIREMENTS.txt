@@ -36,6 +36,8 @@ entry. Package installation does not run it and does not run install_linux.sh.
 Removing the package does not delete ~/.config/arcvoice or
 ~/.local/share/arcvoice.
 
-The project license has not been selected. Third-party licenses remain inside
-each bundled distribution's dist-info directory. Model licenses are separate
-and no model weights are included.
+The project license has not been selected. Third-party license summaries and
+copied texts are placed under /usr/share/doc/brt-arcvoice/THIRD-PARTY.txt and
+/usr/share/doc/brt-arcvoice/licenses/ (as well as inside each bundled
+distribution's dist-info directory). Model licenses are separate and no model
+weights are included.

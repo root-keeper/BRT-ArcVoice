@@ -44,8 +44,10 @@ FORBIDDEN_NAMES = {
     "config_v3.json",
     "install_linux.sh",
     ".env",
+    "GEMINI.md",
+    "ARCVOICE_RELEASE_READINESS.md",
 }
-FORBIDDEN_SUFFIXES = {".wav", ".m4a", ".blob", ".cl_cache", ".log"}
+FORBIDDEN_SUFFIXES = {".wav", ".m4a", ".blob", ".cl_cache", ".log", ".partial", ".lock", ".pyc", ".pyo"}
 GLIBC_LIMIT = (2, 41)
 
 
@@ -179,28 +181,107 @@ def write_text(path: Path, text: str, mode: int) -> None:
     path.chmod(mode)
 
 
-def notices(runtime: Path) -> str:
+def _read_metadata_field(lines: list[str], key: str) -> str:
+    prefix = f"{key}: "
+    for line in lines:
+        if not line:
+            break
+        if line.startswith(prefix):
+            return line.split(": ", 1)[1].strip()
+    return ""
+
+
+def _read_license_classifiers(lines: list[str]) -> str:
+    found = []
+    for line in lines:
+        if not line:
+            break
+        if line.startswith("Classifier: License ::"):
+            found.append(line.split("License :: ", 1)[1].strip())
+    return "; ".join(found)
+
+
+def collect_licenses(source_python: Path, runtime: Path, doc_dir: Path) -> str:
+    licenses_dir = doc_dir / "licenses"
+    licenses_dir.mkdir(parents=True, exist_ok=True)
+    copied_notes: list[str] = []
+
+    # CPython / python-build-standalone license texts
+    for candidate in (
+        source_python / "lib" / "python3.14" / "LICENSE.txt",
+        source_python / "LICENSE.txt",
+        source_python / "share" / "licenses",
+    ):
+        if candidate.is_file():
+            dst = licenses_dir / "cpython" / candidate.name
+            copy_file(candidate, dst)
+            copied_notes.append(f"CPython {PYTHON_VERSION}  PSF-2.0 (licenses/cpython/{candidate.name})")
+        elif candidate.is_dir():
+            for item in sorted(candidate.rglob("*")):
+                if item.is_file():
+                    rel = item.relative_to(candidate)
+                    copy_file(item, licenses_dir / "cpython" / rel)
+                    copied_notes.append(f"CPython {PYTHON_VERSION}  licenses/cpython/{rel}")
+
     rows = []
     for meta in sorted(runtime.rglob("METADATA")):
-        if not meta.parent.name.endswith(".dist-info"):
+        dist_info = meta.parent
+        if not dist_info.name.endswith(".dist-info"):
             continue
-        name = version = license_name = ""
-        for line in meta.read_text(encoding="utf-8", errors="replace").splitlines():
-            if line.startswith("Name: ") and not name:
-                name = line.split(": ", 1)[1]
-            elif line.startswith("Version: ") and not version:
-                version = line.split(": ", 1)[1]
-            elif line.startswith("License: ") and not license_name:
-                license_name = line.split(": ", 1)[1]
-            if not line:
-                break
-        rows.append(f"{name} {version}  {license_name or 'see dist-info'}")
+        lines = meta.read_text(encoding="utf-8", errors="replace").splitlines()
+        name = _read_metadata_field(lines, "Name")
+        version = _read_metadata_field(lines, "Version")
+        license_expr = (
+            _read_metadata_field(lines, "License-Expression")
+            or _read_metadata_field(lines, "License")
+            or _read_license_classifiers(lines)
+        )
+        rows.append(f"{name} {version}  {license_expr or 'see licenses/'}")
+        safe_dir = re.sub(r"[^A-Za-z0-9._-]+", "_", f"{name}-{version}")
+        for entry in sorted(dist_info.rglob("*")):
+            if not entry.is_file():
+                continue
+            rel = entry.relative_to(dist_info)
+            upper = entry.name.upper()
+            in_lic = any(part.lower() in ("licenses", "license") for part in rel.parts[:-1])
+            if in_lic or upper.startswith(("LICENSE", "NOTICE", "COPYING", "THIRD-PARTY", "THIRD_PARTY")):
+                copy_file(entry, licenses_dir / safe_dir / rel)
+
+    # PySide6_Essentials and shiboken6 wheels omit full license texts in dist-info.
+    # Copy LGPL-3.0 and GPL-3.0 from Debian common-licenses when present on the build host
+    # (note: base-files provides both in the pinned Debian build containers).
+    common_licenses = Path("/usr/share/common-licenses")
+    if common_licenses.is_dir():
+        for fname in ("LGPL-3", "GPL-3"):
+            src_lic = common_licenses / fname
+            if src_lic.is_file():
+                copy_file(src_lic, licenses_dir / "qt-pyside6" / f"{fname}.txt")
+
+    # Also copy OpenVINO top-level license/third-party files if present outside dist-info
+    site = runtime / "lib" / "python3.14" / "site-packages"
+    for pkg in ("openvino", "openvino_genai", "openvino_tokenizers", "PySide6", "shiboken6", "numpy"):
+        pkg_dir = site / pkg
+        if not pkg_dir.is_dir():
+            continue
+        for entry in sorted(pkg_dir.iterdir()):
+            if entry.is_file() and entry.name.upper().startswith(("LICENSE", "NOTICE", "COPYING", "THIRD-PARTY", "THIRD_PARTY")):
+                copy_file(entry, licenses_dir / pkg / entry.name)
+
     body = "\n".join(rows)
+    cpy = "\n".join(copied_notes) if copied_notes else f"CPython {PYTHON_VERSION}  PSF-2.0 (see python.org license)"
     return (
-        "Third-party Python distributions bundled with BRT ArcVoice.\n"
+        "Third-party runtime and Python distributions bundled with BRT ArcVoice.\n"
         "The application license is undecided and is not selected here.\n"
-        "License files shipped inside each wheel are kept in dist-info.\n"
-        "Model weights are not included.\n\n"
+        "Full license texts and notices are placed under licenses/ and inside each\n"
+        "wheel's dist-info directory.\n\n"
+        "Qt / PySide6 Essentials / shiboken6 are dynamically linked under LGPL-3.0\n"
+        "(with GPL/commercial options upstream). Corresponding Qt/PySide6 sources\n"
+        "are available from https://download.qt.io/ and https://pypi.org/project/PySide6-Essentials/.\n"
+        "Model weights are not included; model licenses are separate (Whisper: MIT,\n"
+        "Qwen3-ASR: Apache-2.0).\n\n"
+        "## Python Runtime\n"
+        f"{cpy}\n\n"
+        "## Bundled Python Distributions\n"
         f"{body}\n"
     )
 
@@ -345,7 +426,7 @@ StartupNotify=false
     for compiled in list(runtime.rglob("*.pyc")):
         compiled.unlink()
     flatten_symlinks(STAGE)
-    write_text(doc / "THIRD-PARTY.txt", notices(runtime), 0o644)
+    write_text(doc / "THIRD-PARTY.txt", collect_licenses(source_python, runtime, doc), 0o644)
     report = ldd_plugin_report(STAGE)
     write_text(doc / "wayland-ldd.txt", report + "\n", 0o644)
     normalize_modes(STAGE)
@@ -353,6 +434,7 @@ StartupNotify=false
 
     env = os.environ.copy()
     env["LD_LIBRARY_PATH"] = str(runtime / "lib")
+    env.setdefault("QT_QPA_PLATFORM", "offscreen")
     run(
         [str(runtime / "bin/python3.14"), "-m", "unittest", "discover", "-v", "-s", str(ROOT), "-p", "test_*.py"],
         cwd=ROOT,

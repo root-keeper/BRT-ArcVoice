@@ -5,7 +5,11 @@ set -eu
 
 BASE="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 LAUNCH="$BASE/app/launch_linux.sh"
-TOGGLE="$BASE/runtime/bin/python3.14 $BASE/app/arc_voice_toggle.py"
+if [ -x /usr/bin/arc-voice-toggle ] && [ "$BASE" = "/usr/lib/brt-arcvoice" ]; then
+    TOGGLE="/usr/bin/arc-voice-toggle"
+else
+    TOGGLE="env LD_LIBRARY_PATH=$BASE/runtime/lib PYTHONDONTWRITEBYTECODE=1 $BASE/runtime/bin/python3.14 $BASE/app/arc_voice_toggle.py"
+fi
 ICON="$BASE/app/icon_ready.png"
 APP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 AUTOSTART_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"

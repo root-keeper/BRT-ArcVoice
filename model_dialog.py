@@ -18,6 +18,7 @@ class ModelDialog(QDialog):
         self.tr_text = tr
         self.cancel = threading.Event()
         self.busy = False
+        self._closing_for_quit = False
         layout = QVBoxLayout(self)
         self.combo = QComboBox()
         for key, spec in models.items():
@@ -43,20 +44,37 @@ class ModelDialog(QDialog):
         self.fetch.clicked.connect(lambda: self.start(None))
         self.local.clicked.connect(self.choose)
         self.delete.clicked.connect(self.remove)
-        self.stop.clicked.connect(self.cancel.set)
+        self.stop.clicked.connect(lambda: store.cancel_transfer(self.cancel))
         self.combo.currentIndexChanged.connect(self.refresh)
         self.progress.connect(self.update_progress)
         self.finished_job.connect(self.finish)
         self.refresh()
 
+    def _managed_state(self, key):
+        managed_dir = store.managed(key)
+        is_owned = store.owned(key)
+        has_part = store.has_partial(key)
+        failed = key in getattr(self.parent(), "model_load_failed", set())
+        damaged = is_owned and (not store.has_manifest_files(key, managed_dir) or failed)
+        empty_dir = (
+            managed_dir.exists()
+            and managed_dir.is_dir()
+            and not managed_dir.is_symlink()
+            and not any(managed_dir.iterdir())
+        )
+        return managed_dir, is_owned, has_part, damaged, empty_dir
+
     def refresh(self):
         key = self.combo.currentData()
         tr = self.tr_text
         path = self.models[key]["path"]
+        managed_dir, is_owned, has_part, damaged, empty_dir = self._managed_state(key)
         state = tr("Not installed", "Не установлена")
-        if (path / "config.json").is_file():
+        if damaged:
+            state = tr("Damaged / incomplete", "Повреждена / неполная") + f" · {managed_dir}"
+        elif (path / "config.json").is_file():
             state = tr("Installed", "Установлена") + f" · {path}"
-        elif store.managed(key).with_suffix(".partial").exists():
+        elif has_part:
             state = tr("Incomplete", "Скачана частично")
         repo = store.CATALOG[key]["repo"]
         self.link.setText(f'<a href="https://huggingface.co/{repo}">{repo}</a>')
@@ -72,8 +90,14 @@ class ModelDialog(QDialog):
         self.bar.setFormat("%p%")
         self.combo.setEnabled(not self.busy)
         self.local.setEnabled(not self.busy)
-        self.fetch.setEnabled(not self.busy and not store.managed(key).exists())
-        self.delete.setEnabled(not self.busy and store.owned(key))
+        can_fetch = (not managed_dir.exists()) or damaged or empty_dir
+        self.fetch.setEnabled(not self.busy and can_fetch)
+        self.delete.setText(
+            tr("Delete partial download", "Удалить частичную загрузку")
+            if (has_part and not is_owned)
+            else tr("Delete download", "Удалить загрузку")
+        )
+        self.delete.setEnabled(not self.busy and (is_owned or has_part))
         self.stop.setEnabled(self.busy)
 
     def choose(self):
@@ -82,6 +106,8 @@ class ModelDialog(QDialog):
             self.start(Path(folder))
 
     def start(self, path):
+        if self.busy:
+            return
         key = self.combo.currentData()
         self.cancel.clear()
         self.busy = True
@@ -109,6 +135,9 @@ class ModelDialog(QDialog):
 
     def finish(self, path, error):
         self.busy = False
+        if self._closing_for_quit or not getattr(self.parent(), "running", True):
+            super().reject()
+            return
         if path:
             self.parent().use_path(self.combo.currentData(), path)
             self.accept()
@@ -117,23 +146,44 @@ class ModelDialog(QDialog):
             if error:
                 QMessageBox.warning(self, self.windowTitle(), error)
 
+    def force_close(self):
+        self._closing_for_quit = True
+        store.cancel_transfer(self.cancel)
+        super().reject()
+
     def reject(self):
-        if self.busy:
-            self.cancel.set()
+        if self.busy and not self._closing_for_quit:
+            store.cancel_transfer(self.cancel)
         else:
             super().reject()
 
     def remove(self):
         key = self.combo.currentData()
-        path = store.managed(key)
-        question = self.tr_text("Delete downloaded files?", "Удалить скачанные файлы?")
+        is_owned = store.owned(key)
+        has_part = store.has_partial(key)
+        if not is_owned and not has_part:
+            self.refresh()
+            return
+        path = store.managed(key) if is_owned else store.partial_path(key)
+        question = (
+            self.tr_text("Delete downloaded files?", "Удалить скачанные файлы?")
+            if is_owned
+            else self.tr_text("Delete partial download files?", "Удалить частично скачанные файлы?")
+        )
         if QMessageBox.question(self, self.windowTitle(), f"{question}\n{path}",
                                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
             return
         try:
-            store.remove(key)
-            if self.models[key]["path"] == path:
-                self.parent().use_path(key, store.locate(key))
+            if is_owned:
+                if self.models[key]["path"] == path and key == self.parent().active_model_key:
+                    self.parent().release_pipeline(reason="delete_active_model")
+                store.remove(key)
+                if has_part:
+                    store.remove_partial(key)
+                if self.models[key]["path"] == path:
+                    self.parent().use_path(key, store.locate(key))
+            else:
+                store.remove_partial(key)
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, self.windowTitle(), str(exc))
         self.refresh()
