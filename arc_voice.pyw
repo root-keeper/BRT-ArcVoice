@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 ByReT (FqU)
+# Experimental / Unsupported — provided as is.
 import os
 import sys
 import time

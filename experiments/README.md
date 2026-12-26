@@ -1,3 +1,5 @@
+> **Experimental / Unsupported — provided as is.** Linux is the only officially supported platform for BRT™ ArcVoice. Windows is not on the project roadmap.
+
 # Экспериментальный голосовой ввод: Whisper + Qwen 2.5 1.5B (Intel Arc B580)
 
 Умная связка двух нейросетей, работающих полностью на видеокарте **Intel Arc B580**:

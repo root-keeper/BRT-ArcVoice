@@ -1,0 +1,76 @@
+BRT™ ArcVoice
+Copyright (C) 2026 ByReT (FqU)
+
+BRT™ ArcVoice is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version (SPDX-License-Identifier: GPL-3.0-or-later).
+
+See the file LICENSE in this repository/distribution for the full text of the
+GNU General Public License version 3.
+
+---
+
+Combined Linux Binary Distributions
+
+Pre-built Linux packages (Debian DEB, Fedora RPM, and portable tar.gz) bundle
+PySide6 Essentials 6.12.0, shiboken6 6.12.0, and Qt 6.12.0 libraries (licensed
+upstream under LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only, with certain Qt
+submodules under GPL-3.0-only). When conveyed together as a combined binary
+distribution, the combined work is distributed under the terms of the GNU
+General Public License, version 3 (GPL-3.0).
+
+All bundled Python files (.py) remain readable and modifiable, and native
+shared libraries (.so) are dynamically linked so recipients can modify the
+application or replace libraries in accordance with GPLv3 and LGPL terms.
+
+---
+
+Third-Party Runtime Components (NOT relicensed under GPL)
+
+Third-party components retain their original copyrights and licenses:
+- CPython 3.14.10 (python-build-standalone): PSF-2.0
+  - Statically linked libraries include OpenSSL 3.5.9 (Apache-2.0),
+    SQLite 3.54.1 (Public Domain), libffi (MIT), zlib (Zlib), bzip2 (bzip2),
+    xz/liblzma (0BSD), zstd (BSD-3-Clause), expat 2.11.0 (MIT),
+    libedit (BSD-3-Clause), ncurses 6.5 (MIT/X11), mpdecimal (BSD-2-Clause),
+    libuuid (BSD-3-Clause), and HACL* (Apache-2.0 / MIT).
+  - Note: lib-dynload/_dbm.cpython-314-x86_64-linux-gnu.so (which embeds
+    Oracle Berkeley DB 6.0.19 under AGPL-3.0) is unused and stripped from
+    distributed Linux binary packages.
+- PySide6 Essentials 6.12.0 / shiboken6 6.12.0 / Qt 6.12.0:
+  LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only (ICU 73: Unicode/ICU License)
+- OpenVINO 2026.4.1, OpenVINO GenAI 2026.4.1.0, OpenVINO Tokenizers 2026.4.1.0,
+  OpenVINO Telemetry 2025.2.0: Apache-2.0 (see bundled third-party-programs
+  notices; liburing used under MIT option; oneTBB bug-62258 workaround under
+  GPL-3.0 WITH GCC-exception-3.1)
+- NumPy 2.5.4: BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0
+  - Bundled native libs in numpy.libs/: OpenBLAS (BSD-3-Clause),
+    libgfortran (GPL-3.0-or-later WITH GCC-exception-3.1),
+    libquadmath (LGPL-2.1-or-later)
+
+Full third-party license texts and notices are shipped inside Linux packages
+under /usr/share/doc/brt-arcvoice/licenses/ and inside each wheel's dist-info
+directory. See THIRD-PARTY.txt and CORRESPONDING-SOURCE.txt for details.
+
+---
+
+ASR Models (Excluded & Separate Licenses)
+
+Model weights are NOT included in this repository or its binary packages and
+are NOT relicensed under GPL:
+- OpenVINO/whisper-large-v3-turbo-fp16-ov (from openai/whisper-large-v3-turbo):
+  MIT License
+- FqU/Qwen3-ASR-1.7B-OpenVINO-FP16-INT8 (from Qwen/Qwen3-ASR-1.7B):
+  Apache License 2.0
+- circulus/Qwen3-ASR-1.7B-int8-ov (legacy local import only):
+  derived from Qwen/Qwen3-ASR-1.7B (Apache License 2.0)
+
+---
+
+Trademarks
+
+This license does not grant permission to use the trade names, trademarks,
+service marks, or product names of BRT™ (pursuant to GPLv3 Section 7(e)),
+except as required for reasonable and customary use in describing the origin
+of the work.

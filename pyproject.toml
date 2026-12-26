@@ -1,6 +1,8 @@
 [project]
 name = "brt-arcvoice"
 version = "3.0.0"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE", "NOTICE", "CORRESPONDING-SOURCE.txt"]
 requires-python = ">=3.14"
 dependencies = [
     "keyboard; sys_platform == 'win32'",

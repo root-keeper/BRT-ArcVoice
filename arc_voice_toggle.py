@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 ByReT (FqU)
 """Fast IPC toggle helper for KDE Global Shortcuts (Ctrl+Alt+S)."""
 
 import os

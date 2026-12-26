@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 ByReT (FqU)
 """
 ArcVoice Linux V3 (Wayland / KDE Plasma 6)
 Local Push-to-Talk Speech-to-Text powered by OpenVINO GenAI (ASRPipeline) on Intel GPU.
@@ -426,6 +428,7 @@ class ArcVoiceApp(QMainWindow):
         self.paths = settings["paths"]
         self.target_source = settings["source"]
         self.manager = None
+        self.model_load_failed: set[str] = set()
         if not CONFIG_PATH.exists():
             self._save_current_settings()
 
@@ -457,19 +460,31 @@ class ArcVoiceApp(QMainWindow):
         self.manager.deleteLater()
         self.manager = None
 
+    def release_pipeline(self, reason: str = "unload") -> None:
+        vram_before = get_process_vram_mb()
+        acquired = self.pipe_lock.acquire(timeout=1.5)
+        try:
+            self.is_ready = False
+            self.pipe = None
+        finally:
+            if acquired:
+                self.pipe_lock.release()
+        gc.collect()
+        vram_after = get_process_vram_mb()
+        log(f"OpenVINO pipeline released ({reason}) | resident VRAM: {vram_before:.1f} MB -> {vram_after:.1f} MB")
+
     def use_path(self, key, path):
+        self.model_load_failed.discard(key)
         MODELS[key]["path"] = path
         self.paths[key] = str(path) if path != store.managed(key) else ""
         exists = (path / "config.json").is_file()
         self.tray_model_actions[key].setEnabled(exists)
         self.cmb_model.model().item(self.cmb_model.findData(key)).setEnabled(exists)
         if exists or key == self.active_model_key:
+            if not exists and key == self.active_model_key:
+                self.release_pipeline(reason="model_removed")
             self.active_model_key = key if exists else default_model_key()
             self._sync_model_selectors(self.active_model_key)
-            if not exists:
-                with self.pipe_lock:
-                    self.pipe = None
-                    gc.collect()
             self.load_or_prompt()
         self._save_current_settings()
 
@@ -952,7 +967,11 @@ class ArcVoiceApp(QMainWindow):
                         gc.collect()
                         log(f"Unload VRAM {before:.1f} -> {get_process_vram_mb():.1f} MiB")
 
-                store.verify(self.active_model_key, model_path)
+                try:
+                    store.verify(self.active_model_key, model_path)
+                except (OSError, ValueError) as ve:
+                    self.model_load_failed.add(self.active_model_key)
+                    raise ve
                 cache_dir.mkdir(parents=True, exist_ok=True)
                 has_cache = any(cache_dir.iterdir())
                 if self.running:
@@ -1009,9 +1028,12 @@ class ArcVoiceApp(QMainWindow):
                     tr(f"● Ready: {MODELS[self.active_model_key]['short']} ({elapsed:.1f}s, {DEVICE})", f"● Готов: {MODELS[self.active_model_key]['short']} ({elapsed:.1f}s, {DEVICE})"),
                     "#a6e3a1",
                 )
+                self.model_load_failed.discard(self.active_model_key)
                 success = True
                 play_chime("ready")
             except Exception as e:
+                if not model_path.exists():
+                    self.model_load_failed.add(self.active_model_key)
                 with self.pipe_lock:
                     self.pipe = None
                     self.is_ready = False
@@ -1303,9 +1325,9 @@ class ArcVoiceApp(QMainWindow):
         if self._quitting:
             return
         self._quitting = True
-        if self.manager:
-            self.manager.cancel.set()
         self.running = False
+        if self.manager:
+            self.manager.force_close()
         log(f"Quitting ArcVoice Linux ({reason})...")
 
         stop_all_chimes()
@@ -1337,7 +1359,7 @@ class ArcVoiceApp(QMainWindow):
         if self._load_thread is not None and self._load_thread.is_alive():
             threads_to_join.append(self._load_thread)
 
-        deadline = time.monotonic() + 1.5
+        deadline = time.monotonic() + 2.5
         cur = threading.current_thread()
         for t in threads_to_join:
             if t is cur:
@@ -1347,17 +1369,7 @@ class ArcVoiceApp(QMainWindow):
                 break
             t.join(timeout=rem)
 
-        vram_before = get_process_vram_mb()
-        acquired = self.pipe_lock.acquire(timeout=1.5)
-        try:
-            self.is_ready = False
-            self.pipe = None
-        finally:
-            if acquired:
-                self.pipe_lock.release()
-        gc.collect()
-        vram_after = get_process_vram_mb()
-        log(f"OpenVINO pipeline released | resident VRAM: {vram_before:.1f} MB -> {vram_after:.1f} MB")
+        self.release_pipeline(reason="quit")
 
         self.kbd.close()
         self.tray.hide()
