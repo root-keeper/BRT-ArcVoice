@@ -1,24 +1,24 @@
 > **Experimental / Unsupported — provided as is.** Linux is the only officially supported platform for BRT™ ArcVoice. Windows is not on the project roadmap.
 
-# Экспериментальный голосовой ввод: Whisper + Qwen 2.5 1.5B (Intel Arc B580)
+# Experimental Voice Typing: Whisper + Qwen 2.5 1.5B (Intel Arc B580)
 
-Умная связка двух нейросетей, работающих полностью на видеокарте **Intel Arc B580**:
-1. **Whisper Large-v3 Turbo (OpenVINO FP16)** — распознает русскую речь за ~0.3–0.5 сек.
-2. **Акустический модуль** — извлекает физику звука (громкость в дБ, микропаузы, темп).
-3. **Qwen 2.5 1.5B Instruct (OpenVINO INT4)** — компактная языковая модель (~900 МБ), которая за ~0.3 сек сопоставляет текст и акустику и определяет живую человеческую интонацию:
-   * `[скептически]`, `[задумчиво]`, `[с сарказмом]`, `[шепотом]`, `[радостно]`, `[раздраженно]` и др.
-   * Если речь обычная или спокойная — выводит чистый текст без тегов.
-
----
-
-### Главные особенности:
-* **Основной скрипт в `C:\Intel\whisper\` НЕ затронут.**
-* Все файлы и модели хранятся **строго внутри `C:\Intel\whisper\`** (диск E не затронут).
-* Обе модели сидят в видеопамяти Intel Arc B580:
-  * Whisper Turbo (~1.6 ГБ) + Qwen 1.5B (~0.9 ГБ) = **всего ~2.5 ГБ из ваших 12 ГБ VRAM**.
-* **Горячая клавиша:** **`Shift + Alt + D`** (чтобы не конфликтовать со старым скриптом на `Shift + Alt + S`).
+A two-model pipeline running fully on an **Intel Arc B580** GPU:
+1. **Whisper Large-v3 Turbo (OpenVINO FP16)** — transcribes Russian speech in ~0.3–0.5 s.
+2. **Acoustic module** — extracts audio properties (loudness in dB, micro-pauses, speaking rate).
+3. **Qwen 2.5 1.5B Instruct (OpenVINO INT4)** — a compact language model (~900 MB) that compares the transcript and acoustic features in ~0.3 s to detect expressive intonation:
+   * Returns a single tag in square brackets such as `[skeptically]`, `[thoughtfully]`, `[sarcastically]`, `[whispering]`, `[cheerfully]`, `[annoyed]`, etc. (Note: the experimental script prompt currently outputs Russian tags.)
+   * If the speech is neutral or calm, outputs plain text without tags.
 
 ---
 
-### Запуск:
-Запустите [start_experiment.bat](file:///C:/Intel/whisper/experiments/start_experiment.bat).
+### Key notes:
+* **The main script in `C:\Intel\whisper\` is NOT modified.**
+* All files and models are stored **strictly inside `C:\Intel\whisper\`** (drive `E:` is untouched).
+* Both models stay resident in Intel Arc B580 VRAM:
+  * Whisper Turbo (~1.6 GB) + Qwen 1.5B (~0.9 GB) = **~2.5 GB total out of 12 GB VRAM**.
+* **Hotkey:** **`Shift + Alt + D`** (avoids conflicting with the legacy script on `Shift + Alt + S`).
+
+---
+
+### Launch:
+Run [start_experiment.bat](start_experiment.bat) on Windows (historical local path: `C:\Intel\whisper\experiments\start_experiment.bat`).
