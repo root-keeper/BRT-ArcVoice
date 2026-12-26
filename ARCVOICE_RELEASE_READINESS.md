@@ -1,103 +1,96 @@
-# BRT™ ArcVoice 3.0.0 — Отчёт о готовности к публичному релизу
+# BRT™ ArcVoice 3.0.0 — Release Readiness Report
 
-Дата обновления: **26.12.2026**
-Рабочая ветка: `dev/release-readiness-v3` (локальная, создана от `origin/build/packaging-v3`; push, merge, публикация релиза и изменение видимости **не выполнялись**).
+Updated: **2026-12-26**
+Working branch: `dev/release-readiness-v3` (branched from `origin/build/packaging-v3`; includes all commits from PR #1).
 
 ---
 
-## 1. Commit SHA и состояние Git
+## 1. Git Commit Lineage (SHA-256 Object Format)
 
-| Ветка / коммит | SHA-256 object ID | Примечание |
+| Branch / Commit | SHA-256 Object ID | Notes |
 | --- | --- | --- |
-| `origin/main` | `8748fddbc3943f58f39f308ba06eb59859c3c428202b33810af672bb9225fef9` | Не изменялась |
-| `origin/build/packaging-v3` (PR #1) | `3ce1ea936b1a028e394e9cbf773fd37a49947c8ad7a641911e5dd86d659e52ef` | Опережает `main` на 2 коммита, отстаёт на 0 |
-| `dev/release-readiness-v3` (код/HF/упаковка) | `2721de12518a8c8d6d9f39c0ba3986cea4e90e96349673c8b06bf928303f9262` | Укрепление менеджера моделей, pin Qwen HF, CI pin |
-| `dev/release-readiness-v3` (отчёт v1) | `5767f947502e58a48c6cf47fdcbb93d2df2b7f2fad4aab15dbee7f6478c4f99d` | Первичная версия `ARCVOICE_RELEASE_READINESS.md` |
-| `dev/release-readiness-v3` (финальный `HEAD`) | См. `git rev-parse HEAD` | Лицензия `GPL-3.0-or-later`, `LICENSE`, `NOTICE`, `LICENSE_AUDIT.md`, удаление `_dbm.so`, платформенная политика, пересобранные артефакты |
-
-- Формат Git-объектов репозитория: **SHA-256** (64-значные hex SHA).
-- Ветки `main` и `build/packaging-v3`, PR #1 и draft release `v3.0.0` не изменялись.
-- Пользовательские каталоги `~/.config/arcvoice`, `~/.local/share/arcvoice`, `~/.cache/arcvoice` и `/home/fqu/AI-Models` не модифицировались.
+| `origin/main` (base) | `8748fddbc3943f58f39f308ba06eb59859c3c428202b33810af672bb9225fef9` | Base before merge |
+| `origin/build/packaging-v3` (PR #1) | `3ce1ea936b1a028e394e9cbf773fd37a49947c8ad7a641911e5dd86d659e52ef` | 2 commits ahead of `main`, 0 behind; fully contained in `dev/release-readiness-v3` |
+| `dev/release-readiness-v3` (code/HF/CI) | `2721de12518a8c8d6d9f39c0ba3986cea4e90e96349673c8b06bf928303f9262` | Model manager hardening, Qwen HF pin, CI pin |
+| `dev/release-readiness-v3` (initial report) | `5767f947502e58a48c6cf47fdcbb93d2df2b7f2fad4aab15dbee7f6478c4f99d` | Initial release readiness report |
+| `dev/release-readiness-v3` (licensing & policy) | `d6a398982b68bba093e2cdb710f5fd39e0133d8796f9fcc2f4d935d907b5c63d` | `GPL-3.0-or-later`, `LICENSE`, `NOTICE`, `LICENSE_AUDIT.md`, `_dbm.so` removal, Linux-only policy, rebuilt packages |
 
 ---
 
-## 2. Лицензирование (`GPL-3.0-or-later`) и платформа
+## 2. Licensing (`GPL-3.0-or-later`) and Platform Policy
 
-- **Лицензия проекта:** владелец утвердил **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** (см. [LICENSE](LICENSE), [NOTICE](NOTICE), [LICENSE_AUDIT.md](LICENSE_AUDIT.md)).
-- **Комбинированные бинарные пакеты Linux (DEB, RPM, portable `.tar.gz`):** в связи с включением PySide6/shiboken6/Qt 6.12.0 (`LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only`, с отдельными модулями Qt под `GPL-3.0-only`) комбинированные пакеты распространяются под **GNU GPL v3.0 (`GPL-3.0`)**. Исходный код ArcVoice остаётся `GPL-3.0-or-later`.
-- **Важная находка аудита:** из CPython 3.14.10 (`python-build-standalone`) удалён неиспользуемый модуль `lib-dynload/_dbm.cpython-314-x86_64-linux-gnu.so`, статически содержавший **Oracle Berkeley DB 6.0.19 (`AGPL-3.0-only`)**. Также удалён пустой `site-packages/.lock`, создаваемый `uv pip install --target`.
-- **Метаданные и SPDX:** добавлены `LICENSE` (официальный текст GPLv3, 35 149 байт), `NOTICE`, `LICENSE_AUDIT.md`, `license = "GPL-3.0-or-later"` и `license-files = ["LICENSE", "NOTICE"]` в `pyproject.toml`, `license: GPL-3.0-or-later` в `brt-build.yml` (проверено в заголовке RPM `LICENSE=GPL-3.0-or-later`), `SPDX-License-Identifier: GPL-3.0-or-later` в собственных исходниках, `CORRESPONDING-SOURCE.txt` и `licenses/numpy-2.5.4/LGPL-2.1.txt` (для `libquadmath`).
-- **Модели ASR:** не включены в пакеты и **не перелицензируются** под GPL (`Whisper`: MIT; `Qwen3-ASR`: Apache-2.0).
-
----
-
-## 3. Политика поддержки платформ
-
-- **Linux — единственная официально поддерживаемая платформа BRT™ ArcVoice.**
-- **Windows не входит в дорожную карту проекта.** Поддержка Windows, исправление специфичных для неё ошибок, функциональный паритет с Linux, регулярное обновление Windows-сборок и выпуск Windows V3 **не планируются**.
-- Исторические Windows-файлы (`arc_voice.pyw`, `arc_voice_v2.pyw`, `voice_typing.py`, `start_hidden.vbs`, `start_voice_typing.bat`, `stop_voice_typing.bat`, `experiments/`) сохранены в репозитории без изменения логики и обозначены как:
-  **Experimental / Unsupported — provided as is.**
-- Разработка нового Windows-порта, его упаковка и тестирование не выполняются.
+- **Project license:** **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** — see [LICENSE](LICENSE), [NOTICE](NOTICE), and [LICENSE_AUDIT.md](LICENSE_AUDIT.md).
+- **Combined Linux binary packages (DEB, RPM, portable `.tar.gz`):** bundling PySide6/shiboken6/Qt 6.12.0 (`LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only`, with selected Qt modules under `GPL-3.0-only`) places combined binary distributions under **GNU GPL v3.0 (`GPL-3.0`)**. ArcVoice's own source code remains `GPL-3.0-or-later`.
+- **AGPL-3.0 exclusion:** unused CPython `lib-dynload/_dbm.cpython-314-x86_64-linux-gnu.so` (Oracle Berkeley DB 6.0.19, `AGPL-3.0-only`) is stripped by `packaging/build_stage.py` and checked in `audit()`. The 0-byte `site-packages/.lock` left by `uv` is also removed.
+- **Icon provenance (resolved):** `icon.ico`, `icon_ready.png`, and `icon_rec.png` are confirmed by the owner as original project assets programmatically generated by Gemini during initial development with no third-party graphics. Distributed under `GPL-3.0-or-later` to the extent copyrightable.
+- **Metadata & SPDX:** `license = "GPL-3.0-or-later"` and `license-files = ["LICENSE", "NOTICE"]` in `pyproject.toml`; `license: GPL-3.0-or-later` in `brt-build.yml` (verified in RPM header `LICENSE=GPL-3.0-or-later`); `SPDX-License-Identifier: GPL-3.0-or-later` across first-party sources; `CORRESPONDING-SOURCE.txt` and `licenses/numpy-2.5.4/LGPL-2.1.txt` bundled.
+- **ASR models:** excluded from packages and **not** relicensed under GPL (`Whisper`: MIT; `Qwen3-ASR`: Apache-2.0).
+- **Platform support policy:** **Linux is the only officially supported platform.** Windows is **not** on the roadmap; no Windows support, bug fixes, parity, regular builds, or Windows V3 are planned. Historical Windows scripts remain in the repository labeled **Experimental / Unsupported — provided as is.**
 
 ---
 
-## 4. Найденные проблемы и внесённые исправления (техническая сводка)
+## 3. Summary of Technical Changes
 
-- **Hugging Face (`snapshots.json`):** `qwen3.revision` зафиксирован на `a99850c0b1778aa3bc8172d389f17ad4a22a9fef` (снимок `fp16-int8-bb0740b326c4a687`), все 17 runtime-файлов повторно сверены с API-деревом, LFS OID и `SHA256SUMS`.
-- **Менеджер моделей (`model_store.py`, `model_dialog.py`, `arc_voice_linux.py`):** восстановление повреждённых установленных моделей на месте (`repair_mode`, сохранение пользовательских файлов), отсутствие ложной пометки «повреждена» при сбое GPU, строгая проверка HTTP 200/206/416 и `Content-Range`, обработка обрывов/тайм-аутов/`ENOSPC`, автосброс oversized/битых partial, внутрипроцессная и межпроцессная блокировка (`fcntl.flock`), защита от симлинков и traversal (`O_DIRECTORY | O_NOFOLLOW` + `dir_fd`), безопасный `.arcvoice`, `release_pipeline()` до удаления активной модели, `remove_partial()`, быстрая отмена сокета `cancel_transfer()` и закрытие диалога при `quit_app()`.
-- **CI и упаковка:** `BRT-Build` закреплён на commit SHA `cbf4efdd97b1e7118942059c5dd51e171f920c1182796f21ecec9c47bf3d50e0` (`publish: false`, `contents: read` на `portable`); исправлен `Exec=` для toggle в `packaging/kde-setup.sh`; усилен `packaging/build_stage.py` (`audit()`, удаление `_dbm.so` и `.lock`, `LICENSE`/`NOTICE`/`THIRD-PARTY.txt`/`CORRESPONDING-SOURCE.txt`/`licenses/`).
+- **Hugging Face integration (`snapshots.json`):** `qwen3.revision` pinned to immutable commit `a99850c0b1778aa3bc8172d389f17ad4a22a9fef` (snapshot ID `fp16-int8-bb0740b326c4a687`). All 17 runtime files verified against live Hugging Face API tree, LFS OIDs, and `SHA256SUMS`. Whisper FP16 and legacy `circulus` Qwen INT8 remain supported.
+- **Model manager & lifecycle (`model_store.py`, `model_dialog.py`, `arc_voice_linux.py`):**
+  - In-place repair for corrupted/missing installed managed models (preserving non-manifest user files) and no false "damaged" flag on GPU-only initialization failures.
+  - Strict HTTP 200/206/416, `Content-Range`, and `Content-Length` checks; automatic reset/retry on HTTP 416, oversized partials, or corrupted partials.
+  - Handling for connection drops, timeouts, `ENOSPC` (pre-flight `shutil.disk_usage()` and mid-write), and `ZeroDivisionError` guards.
+  - In-process and cross-process (`fcntl.flock`) locking, symlink and path-traversal rejection (`O_DIRECTORY | O_NOFOLLOW` + `dir_fd`), and hardened `.arcvoice` marker validation/creation.
+  - `release_pipeline()` called before deleting an active managed model, `remove_partial()` / UI cleanup for `.partial` directories, socket-cancelling `cancel_transfer()`, and clean dialog teardown during `quit_app()`.
+- **Packaging & CI:**
+  - `.github/workflows/brt-build.yml` pins `BRT-Build` to immutable commit SHA `cbf4efdd97b1e7118942059c5dd51e171f920c1182796f21ecec9c47bf3d50e0` (`publish: false`, explicit `contents: read` on `portable`).
+  - `packaging/kde-setup.sh` fixed so desktop `Exec=` does not contain unexpanded shell variables.
+  - `packaging/build_stage.py` strips `_dbm.so` and `.lock`, bundles `LICENSE`, `NOTICE`, `THIRD-PARTY.txt`, `CORRESPONDING-SOURCE.txt`, and `licenses/` (67+ license entries in DEB; top-level copies in portable archive), and defaults `QT_QPA_PLATFORM=offscreen` for unit tests.
 
 ---
 
-## 5. Результаты тестов и сборок
+## 4. Test and Build Verification
 
-- **Автоматические тесты (`unittest discover`):** **24/24 OK** (`0.431s` внутри `build_linux.sh`, 5 исходных + 16 новых `test_model_store.py` + 3 `test_lifecycle.py`).
-- **`uv export --locked`:** OK (`uv.lock` не изменился после добавления метаданных лицензии в `pyproject.toml`).
-- **Реальная загрузка Qwen3 с HF (изолированный каталог):** отмена за `3.77s` (`1,057,354` B в `.partial`), докачка HTTP Range за `90.20s` (`25.2–31.4 MiB/s`), проверка 17 файлов за `5.22s`.
-- **Intel Arc B580 (GPU-only `ASRPipeline`, без изменения архитектуры):**
-  - Qwen3: cold `15.21s` / warm `0.88s` (27 файлов в кэше `qwen3`), RU/EN/auto/context OK (`0.364–1.141s`, RTF `0.074–0.313`).
-  - Whisper (read-only `/home/fqu/AI-Models/speech/whisper-large-v3-turbo-fp16-ov`): cold `9.41s` / warm `0.83s` (20 файлов в кэше `whisper`), RU/EN/auto OK (`0.115–0.391s`, RTF `0.021–0.107`).
-  - Offline Whisper (`unshare -r -n`): verify `3.49s` + GPU-инференс OK.
-  - UI/tray переключение + VRAM (`2329.3 -> 1008.4 MiB`, `2473.6 -> 1006.2 MiB`, quit `2363.4 -> 1008.7 MiB`).
-  - Отказ без GPU (`C` / `ru_RU.UTF-8`), `SIGTERM` при загрузке (`rc=0`, `2.62s`) и записи (`rc=0`, `0.16s`), IPC (`0o600`), single-instance, `arc_voice_toggle.py`, PipeWire `sources()` (3 источника), `kde-setup.sh` dry run.
-- **Контейнерная приёмка (`run_one_image.sh` + `accept.sh` + `brt_build.py verify`):**
+- **Unit & Qt offscreen lifecycle suite:** **24/24 OK** (`0.431s` inside `build_linux.sh`; 5 original + 16 new `test_model_store.py` + 3 `test_lifecycle.py`).
+- **`uv export --locked`:** OK (`uv.lock` unchanged).
+- **Real Hugging Face download/cancel/resume (isolated XDG storage):** cancelled at `3.77s` (`1,057,354` partial bytes, `dest_exists=False`), resumed via HTTP Range in `90.20s` (`25.2–31.4 MiB/s`), verified all 17 files in `5.22s`.
+- **Intel Arc B580 (GPU-only `ASRPipeline`, no CPU fallback):**
+  - Qwen3: cold `15.21s` / warm `0.88s` (27 cache files in `cache/arcvoice/qwen3`), RU/EN/auto/context verified (`0.364–1.141s`, RTF `0.074–0.313`).
+  - Whisper (read-only `/home/fqu/AI-Models/speech/whisper-large-v3-turbo-fp16-ov`): cold `9.41s` / warm `0.83s` (20 cache files in `cache/arcvoice/whisper`), RU/EN/auto verified (`0.115–0.391s`, RTF `0.021–0.107`).
+  - Offline Whisper import inside `unshare -r -n` (no network): verified in `3.49s` and inferred on GPU cleanly.
+  - UI (`cmb_model`) & tray (`tray_model_actions`) switching + VRAM (`2329.3 -> 1008.4 MiB`, `2473.6 -> 1006.2 MiB`, quit `2363.4 -> 1008.7 MiB`).
+  - No-GPU refusal in `C` and `ru_RU.UTF-8` locales; `SIGTERM` exit during model load (`rc=0`, `2.62s`) and active recording (`rc=0`, `0.16s`); IPC socket (`0o600`), single-instance lock, `arc_voice_toggle.py`, PipeWire `sources()` (3 non-monitor sources), isolated `kde-setup.sh` dry run.
+- **Podman container acceptance (`run_one_image.sh` + `accept.sh` + `brt_build.py verify`):**
   - `debian-13`: `accept-ok deb`, `image-ok debian-13`.
   - `debian-14`: `accept-ok deb`, `image-ok debian-14`.
-  - `fedora-45`: `accept-ok rpm`, `image-ok fedora-45` (462 пустых каталога после erase из-за BRT-Build v1 / `nFPM 2.49.2`).
+  - `fedora-45`: `accept-ok rpm`, `image-ok fedora-45` (leaves 462 empty directories after erase due to upstream BRT-Build v1 / `nFPM 2.49.2` emitting file entries only).
 
 ---
 
-## 6. Финальные артефакты и SHA-256
+## 5. Verified Local Linux Artifacts
 
-| Артефакт | Размер (байт) | SHA-256 | Аудит (записи / forbidden / missing) |
+| Artifact | Size (bytes) | SHA-256 | Audit (entries / forbidden / missing) |
 | --- | ---: | --- | --- |
-| `brt-arcvoice-3.0.0-linux-x86_64.tar.gz` | `203933508` | `ae6bb570a6e21c0c0c71817b54964874efa4db452fccda5895be10545258bfce` | `5684 / 0 / 0` |
-| `brt-arcvoice_3.0.0_debian-13_amd64.deb` | `209756944` | `3243a055d6dfae229e311b8965ec6805e18dd929d90f0b6b6cd10c2264c106ea` | `5676 / 0 / 0` |
-| `brt-arcvoice_3.0.0_debian-14_amd64.deb` | `209756958` | `0b42d2674b7d70e8229bcd15ebf39daf4f60e2ea869dc1d5819246dd367d0381` | `5676 / 0 / 0` |
-| `brt-arcvoice-3.0.0-1.fedora-45.x86_64.rpm` | `216182154` | `a95dde5f8afaa9c2fca8b6404cbc1d6386e1eedfb814d391f4d4368131d6d58f` | `5165 / 0 / 0` |
+| `dist/brt-arcvoice-3.0.0-linux-x86_64.tar.gz` | `203933508` | `ae6bb570a6e21c0c0c71817b54964874efa4db452fccda5895be10545258bfce` | `5684 / 0 / 0` |
+| `dist/debian-13/brt-arcvoice_3.0.0_debian-13_amd64.deb` | `209756944` | `3243a055d6dfae229e311b8965ec6805e18dd929d90f0b6b6cd10c2264c106ea` | `5676 / 0 / 0` |
+| `dist/debian-14/brt-arcvoice_3.0.0_debian-14_amd64.deb` | `209756958` | `0b42d2674b7d70e8229bcd15ebf39daf4f60e2ea869dc1d5819246dd367d0381` | `5676 / 0 / 0` |
+| `dist/fedora-45/brt-arcvoice-3.0.0-1.fedora-45.x86_64.rpm` | `216182154` | `a95dde5f8afaa9c2fca8b6404cbc1d6386e1eedfb814d391f4d4368131d6d58f` | `5165 / 0 / 0` |
 
-- RPM заголовок: `brt-arcvoice 3.0.0 LICENSE=GPL-3.0-or-later`.
-- Проверено отсутствие моделей, кэшей, `__pycache__`, `.pyc`, логов, аудио, токенов, `config_v3.json`, `install_linux.sh`, `.venv`, `.git`, `.env`, `GEMINI.md`, `ARCVOICE_RELEASE_READINESS.md`, `_dbm*.so` и `site-packages/.lock`.
-- Проверено наличие `LICENSE`, `NOTICE`, `THIRD-PARTY.txt`, `CORRESPONDING-SOURCE.txt` (в `usr/share/doc/brt-arcvoice/` и в корне portable-архива), а также `licenses/cpython/LICENSE.txt`, `licenses/qt-pyside6/{GPL-3,LGPL-3}.txt`, `licenses/numpy-2.5.4/LGPL-2.1.txt` и `licenses/openvino-2026.4.1/licenses/LICENSE`.
-
----
-
-## 7. Непроверенные live-сценарии
-
-- Отображение иконки и контекстного меню трея в живой сессии KDE Plasma 6 Wayland.
-- Физический `Ctrl+Alt+S` через живой `kglobalaccel` и автозапуск при входе в систему.
-- Интерактивная диктовка с микрофона со вставкой `Ctrl+V` / `Ctrl+Shift+V` в живое приложение.
-- Реальный запуск на хосте без прав записи в `/dev/uinput` (проверено unit-тестом).
-- Загрузка VM `BRT-Debian14-QA` (использованы pinned-контейнеры).
-- Свежий прогон GitHub Actions на `dev/release-readiness-v3` (ветка не отправлялась на GitHub).
+RPM metadata verified: `brt-arcvoice 3.0.0 LICENSE=GPL-3.0-or-later`.
+Zero model weights, caches, `__pycache__`, `.pyc`, logs, audio files, tokens, `config_v3.json`, `install_linux.sh`, `.venv`, `.git`, `.env`, `GEMINI.md`, `ARCVOICE_RELEASE_READINESS.md`, `_dbm*.so`, or `site-packages/.lock`.
 
 ---
 
-## 8. Оставшиеся блокеры и решения владельца
+## 6. Unverified Live Scenarios
 
-1. **Подтверждение происхождения иконок** (`icon.ico`, `icon_ready.png`, `icon_rec.png`): метаданных нет, происхождение не зафиксировано в коммите `09cba656f8` (см. [LICENSE_AUDIT.md](LICENSE_AUDIT.md)).
-2. **Corresponding Source при публичной раздаче бинарных пакетов (GPLv3 §6(d) / §6(b)):** перед публикацией на GitHub Releases рекомендуется приложить/зеркалировать точные исходные архивы скомпилированных сторонних компонентов (Qt/PySide6 6.12.0, OpenVINO 2026.4.1, NumPy 2.5.4 + OpenBLAS/GCC libs, CPython 3.14.10) на том же сервере загрузок либо опубликовать письменное предложение (3 года) по GPLv3 §6(b).
-3. **Живая приёмка KDE Plasma 6 Wayland** (раздел 7).
-4. **Upstream `root-keeper/BRT-Build`:** поддержка `type: dir` (462 пустых каталога при удалении RPM), read-only reusable workflow без требования `contents: write` при `publish: false`, и `PYTHONDONTWRITEBYTECODE=1` в `brt_build.py verify`.
-5. **Оценка `openvino-telemetry==2025.2.0`** (транзитивная зависимость `openvino`) и решение по GPG-подписи пакетов.
-6. **Разрешение на push, PR, обновление draft release `v3.0.0`, публикацию и/или изменение видимости репозитория.**
+- Live KDE Plasma 6 Wayland tray icon rendering and menu interaction.
+- Physical `Ctrl+Alt+S` shortcut trigger via live `kglobalaccel` and login autostart.
+- Interactive microphone dictation with `Ctrl+V` / `Ctrl+Shift+V` into live target applications.
+- Host test without `/dev/uinput` write permission (copy-only path covered by unit tests).
+- Boot and interactive test inside `BRT-Debian14-QA` VM (pinned containers were used).
+
+---
+
+## 7. Remaining Pre-Release Decisions (Post-Merge)
+
+1. **Corresponding Source fulfillment (GPLv3 §6(d) / §6(b)):** before publishing binaries publicly, mirror exact upstream source tarballs (Qt/PySide6 6.12.0, OpenVINO 2026.4.1, NumPy 2.5.4 + OpenBLAS/GCC libs, CPython 3.14.10) alongside the release assets or provide a 3-year written offer.
+2. **Live KDE Plasma 6 Wayland sign-off** (Section 6).
+3. **Upstream `root-keeper/BRT-Build` improvements:** emit `type: dir` entries (fixes 462 empty RPM dirs), split read-only build workflow from `publish` so callers do not require `contents: write`, and set `PYTHONDONTWRITEBYTECODE=1` in `brt_build.py verify`.
+4. **Transitive `openvino-telemetry==2025.2.0` & GPG package signing:** optional policy decision before public release.
+5. **Release tagging, publishing `v3.0.0`, and repository visibility:** explicitly deferred pending owner approval.
