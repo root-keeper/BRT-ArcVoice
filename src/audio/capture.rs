@@ -6,6 +6,7 @@
 use super::SAMPLE_RATE;
 use anyhow::{Context, Result};
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use std::io::Read;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -23,6 +24,48 @@ struct PactlSource {
     name: String,
     #[serde(default)]
     description: Option<String>,
+    #[serde(default)]
+    properties: BTreeMap<String, serde_json::Value>,
+}
+
+fn clean_label(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed == "(null)" {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+fn prop_label(props: &BTreeMap<String, serde_json::Value>, key: &str) -> Option<String> {
+    props.get(key).and_then(|v| v.as_str()).and_then(clean_label)
+}
+
+fn resolve_source_description(source: &PactlSource) -> String {
+    if let Some(desc) = source.description.as_deref().and_then(clean_label) {
+        return desc;
+    }
+    if let Some(desc) = prop_label(&source.properties, "node.description") {
+        return desc;
+    }
+    if let Some(desc) = prop_label(&source.properties, "device.description") {
+        return desc;
+    }
+    let card = prop_label(&source.properties, "alsa.card_name");
+    let nick = prop_label(&source.properties, "node.nick");
+    match (card, nick) {
+        (Some(c), Some(n)) if !c.eq_ignore_ascii_case(&n) => return format!("{c} — {n}"),
+        (Some(c), _) => return c,
+        (_, Some(n)) => return n,
+        (None, None) => {}
+    }
+    if let Some(prod) = prop_label(&source.properties, "device.product.name") {
+        return prod;
+    }
+    if let Some(alsa_name) = prop_label(&source.properties, "alsa.name") {
+        return alsa_name;
+    }
+    source.name.clone()
 }
 
 /// Enumerate available microphone sources via `pactl -f json list sources`, excluding `.monitor` devices.
@@ -49,13 +92,7 @@ pub fn parse_pactl_sources_json(json: &str) -> Result<Vec<AudioSource>> {
         .into_iter()
         .filter(|s| !s.name.ends_with(".monitor"))
         .map(|s| {
-            let description = s
-                .description
-                .filter(|d| {
-                    let t = d.trim();
-                    !t.is_empty() && t != "(null)"
-                })
-                .unwrap_or_else(|| s.name.clone());
+            let description = resolve_source_description(&s);
             AudioSource {
                 name: s.name,
                 description,
@@ -74,11 +111,27 @@ pub fn compute_rms(samples: &[f32]) -> f32 {
     (sum_sq / samples.len() as f64).sqrt() as f32
 }
 
+/// Trait abstracting an active audio capture session so tests can inject deterministic PCM streams.
+pub trait AudioCaptureHandle: Send {
+    fn stop(self: Box<Self>) -> Vec<f32>;
+    fn cancel(self: Box<Self>);
+}
+
 /// Active PipeWire capture session backed by `pw-record`.
 pub struct PipeWireCapture {
     child: Option<Child>,
     reader: Option<JoinHandle<()>>,
     samples: Arc<Mutex<Vec<f32>>>,
+}
+
+impl AudioCaptureHandle for PipeWireCapture {
+    fn stop(self: Box<Self>) -> Vec<f32> {
+        (*self).stop()
+    }
+
+    fn cancel(self: Box<Self>) {
+        (*self).cancel()
+    }
 }
 
 impl PipeWireCapture {

@@ -11,6 +11,7 @@ ArcVoice v4 is a **single compiled Rust binary** (`arc-voice`) with zero Python/
 - **Fast CLI/IPC early exit (before `gtk::init()`):**
   - Invoking `arc-voice --toggle`, `arc-voice --cancel`, `arc-voice --status`, or `arc-voice --show` (or via a `arc-voice-toggle` symlink) inspects `argv` before initializing GTK, sends a one-line command over `$XDG_RUNTIME_DIR/arc_voice.sock`, and exits in ~1 ms.
   - Invoking `arc-voice --precompile <model-id>` runs an isolated headless OpenVINO GPU shader compilation pass (used to isolate cold GPU shader compilation from the live GTK process).
+  - Invoking `arc-voice --gpu-worker <model-id>` runs an isolated binary-framed GPU inference subprocess (stdin/stdout IPC; FD 1 is duplicated before loading OpenVINO and redirected to stderr so driver prints cannot corrupt framing). Terminating the worker guarantees **100% GPU VRAM reclamation (`0.0 MiB`)**, working around OpenVINO GenAI / Intel compute-runtime retaining ~1 GiB inside the process after `ov_genai_whisper_pipeline_free()`.
 - **Main UI thread (GTK4 + Relm4 + `libadwaita 1.5+`):**
   - Renders the main window, Model Manager, Replacement Dictionary editor, Transcript History, and `gtk4-layer-shell` floating HUD.
   - Never blocks on audio capture, model downloads, OpenVINO compilation, or ASR inference.
@@ -44,10 +45,13 @@ ArcVoice v4 is a **single compiled Rust binary** (`arc-voice`) with zero Python/
 │   │   └── file_decode.rs      # System ffmpeg decoder -> 16 kHz mono f32 PCM
 │   ├── asr/
 │   │   ├── mod.rs              # AsrBackend trait, Capabilities, TranscriptChunk, ModelKind
+│   │   ├── gpu_worker.rs       # Isolated --gpu-worker subprocess proxy (100% VRAM reclamation)
+│   │   ├── live_window.rs      # Shared VAD + sliding-window LocalAgreement streaming adapter
 │   │   ├── tinyasr_backend.rs  # Native Rust TinyASR (batch + live Session + tinylid)
 │   │   ├── openvino_rt.rs      # On-demand OpenVINO C/C++ runtime discovery, dlopen & precompile
 │   │   ├── whisper_backend.rs  # openvino-genai WhisperPipeline (Large-v3 Turbo & Large-v3 + opt-in live)
 │   │   └── gigaam_backend.rs   # Core openvino GigaAM-v3 e2e_rnnt (HTK log-mel + cached RNN-T + SPM + opt-in live)
+│   ├── languages.rs            # 99-language Whisper native-script catalog + cross-language search
 │   ├── postprocess/
 │   │   └── dictionary.rs       # User replacement dictionary rules engine & JSON storage
 │   ├── store/
@@ -146,8 +150,14 @@ Application packages never bundle OpenVINO `.so` binaries:
   2. If the selected GPU model was unloaded due to idle timeout, model warm-load (`0.34–0.59 s` from cache) starts **in parallel** on the engine thread while the user speaks.
   3. On stop (manual shortcut or optional Silero VAD auto-stop on pause): optional VAD silence trimming → `transcribe_batch` → Replacement Dictionary → optional trailing space → clipboard save → `wl-copy` + `/dev/uinput` paste → clipboard restore after ~250 ms → append to in-memory history.
   4. On `cancel`: kill `pw-record`, discard PCM buffer, no inference, clipboard untouched.
+- **Model-switch debounce & delayed GPU unload:**
+  - UI model selection applies a **`1.5 s` debounce** so rapid dropdown browsing does not trigger thrashing loads.
+  - Switching from a GPU model to CPU `TinyASR` retains the retired `--gpu-worker` for a **`12 s` grace period** (instant `0 ms` reuse if switched back; otherwise the child exits and VRAM drops to `0.0 MiB`).
+  - Switching directly to a *different* GPU model terminates the previous `--gpu-worker` **immediately** before spawning the next one so two GPU workers never coexist in VRAM.
+- **Optional hot-standby CPU fallback (`keep_tinyasr_preloaded`):**
+  - Off by default; when enabled, keeps `TinyASR` preloaded in RAM (**~75–130 MiB peak RSS** measured on `en-ru-uk`) alongside the active GPU model so GPU load or inference failures fall back instantaneously to CPU with a UI banner notice.
 - **Real-Time Mode (`TinyASR` native; `Whisper Turbo` & `GigaAM-v3` opt-in experimental):**
-  1. Idle VRAM auto-unload is **disabled** while Real-Time mode is active (model stays resident).
+  1. Idle VRAM auto-unload and Silero VAD auto-stop on pause are **disabled** while Real-Time mode is active (continuous dictation; always-on listening refinements tracked in [docs/v4.1_features.md](v4.1_features.md)).
   2. At session start, save the user's current clipboard once (if text & within size limit).
   3. Feed 100 ms PCM chunks to the active stream:
      - `StreamEvent::Partial(text)` updates the floating HUD only.
@@ -158,7 +168,7 @@ Application packages never bundle OpenVINO `.so` binaries:
 
 ### 5.2 Wayland Desktop Integration
 - **HUD (`gtk4-layer-shell`):** checked at runtime via `gtk4_layer_shell::is_supported()`.
-  - Supported (KDE Plasma 6, Hyprland, Sway): non-focusable bottom/top pill showing timer, live RMS meter, status, and live `Partial` text.
+  - Supported (KDE Plasma 6, Hyprland, Sway): non-focusable pill anchored to any of 9 configurable `HudPosition` slots (`bottom`, `bottom_left`, `bottom_right`, `top`, `top_left`, `top_right`, `left`, `right`, `center`) showing timer, live RMS meter, status, and live `Partial` text.
   - Unsupported (GNOME Mutter): intentional fallback to **system tray icon state (`ksni`) + chimes only** (zero focus stealing, zero notification spam).
 - **Global Shortcuts:**
   - Primary: `xdg-desktop-portal` `GlobalShortcuts` via `ashpd` (native dialog on KDE Plasma 6, GNOME 48+, Hyprland).
@@ -173,7 +183,7 @@ Application packages never bundle OpenVINO `.so` binaries:
 | --- | --- |
 | `~/.config/arcvoice/config_v4.json` | App settings, selected model, mode, idle timeout (`N` min), paste mode, microphone, experimental live toggles |
 | `~/.config/arcvoice/dictionary.json` | User replacement dictionary rules (managed via GUI editor) |
-| `~/.local/share/arcvoice/models/` | Managed SHA-256-verified models & `.partial` transfers (overridable via `ARCVOICE_MODELS_DIR` / custom folder) |
+| `~/.local/share/arcvoice/models/` | Managed SHA-256-verified models & `.partial` transfers (overridable via `ARCVOICE_MODELS_DIR` or GUI `custom_models_dir` in `config_v4.json`) |
 | `~/.local/share/arcvoice/runtime/` | Managed OpenVINO C/C++ runtime (overridable via `ARCVOICE_RUNTIME_DIR` / local folder) |
 | `~/.cache/arcvoice/ov_cache/{whisper-turbo,whisper-v3,gigaam-v3}/` | Separate per-model OpenVINO compiled GPU shader caches |
 | `~/.cache/arcvoice/arcvoice.log` (+ `.1`, `.2`) | Size-capped rotating log (e.g., 2 MiB max × 2 backups) |

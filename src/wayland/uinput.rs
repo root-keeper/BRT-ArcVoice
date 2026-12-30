@@ -101,6 +101,8 @@ impl VirtualKeyboard {
             }
         }
 
+        // Allow udev/libinput/compositor to register the new virtual keyboard device.
+        thread::sleep(Duration::from_millis(80));
         log::info!("uinput virtual keyboard initialized");
         Ok(Some(Self { file }))
     }

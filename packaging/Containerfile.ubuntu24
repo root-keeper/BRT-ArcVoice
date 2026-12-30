@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Ubuntu 24.04 LTS baseline builder (glibc 2.39, GTK 4.14, libadwaita 1.5)
+# Builds gtk4-layer-shell 1.0.4 (MIT) from source because Ubuntu 24.04 Noble does not ship it in apt.
+# Produces: Ubuntu 24.04 .deb, portable AppImage, portable .tar.gz, and trimmed OpenVINO runtime.
+FROM docker.io/library/ubuntu:24.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    gcc \
+    g++ \
+    libc6-dev \
+    pkg-config \
+    meson \
+    ninja-build \
+    python3 \
+    libwayland-dev \
+    wayland-protocols \
+    libgtk-4-dev \
+    libadwaita-1-dev \
+    adwaita-icon-theme \
+    hicolor-icon-theme \
+    libglib2.0-bin \
+    dpkg-dev \
+    fakeroot \
+    patchelf \
+    squashfs-tools \
+    zstd \
+    binutils \
+    file \
+    && rm -rf /var/lib/apt/lists/*
+
+# Build pinned wmww/gtk4-layer-shell v1.0.4 (MIT) into /usr
+RUN curl -fL --retry 3 -o /tmp/gtk4-layer-shell.tar.gz \
+      https://github.com/wmww/gtk4-layer-shell/archive/refs/tags/v1.0.4.tar.gz \
+    && tar -xzf /tmp/gtk4-layer-shell.tar.gz -C /tmp \
+    && meson setup /tmp/g4ls-build /tmp/gtk4-layer-shell-1.0.4 \
+      --prefix=/usr --libdir=lib/x86_64-linux-gnu \
+      -Dexamples=false -Ddocs=false -Dtests=false -Dintrospection=false -Dvapi=false \
+    && ninja -C /tmp/g4ls-build -j 2 \
+    && ninja -C /tmp/g4ls-build install \
+    && install -Dm644 /tmp/gtk4-layer-shell-1.0.4/LICENSE /usr/share/doc/gtk4-layer-shell/LICENSE \
+    && ldconfig \
+    && rm -rf /tmp/gtk4-layer-shell* /tmp/g4ls-build
+
+ENV RUSTUP_HOME=/opt/rustup \
+    CARGO_HOME=/opt/cargo \
+    PATH="/opt/cargo/bin:/opt/rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin:${PATH}"
+
+WORKDIR /src

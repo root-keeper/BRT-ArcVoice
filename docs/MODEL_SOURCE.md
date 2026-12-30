@@ -12,7 +12,7 @@ This document tracks all upstream repositories, pinned revisions, licenses, down
 | --- | --- | --- | ---: | --- | --- |
 | **Whisper Large-v3 Turbo (FP16)** *(Recommended)* | Intel Arc GPU | Experimental (opt-in) | `1.52 GiB` | `MIT` | [OpenVINO/whisper-large-v3-turbo-fp16-ov](https://huggingface.co/OpenVINO/whisper-large-v3-turbo-fp16-ov) |
 | **Whisper Large-v3 (FP16)** *(Max accuracy)* | Intel Arc GPU | No (Batch only) | `~3.0 GiB` | `Apache-2.0` | [OpenVINO/whisper-large-v3-fp16-ov](https://huggingface.co/OpenVINO/whisper-large-v3-fp16-ov) |
-| **GigaAM-v3 E2E (`e2e_rnnt`, FP16 IR)** | Intel Arc GPU / CPU | Experimental (opt-in) | `428 MiB` | `MIT` | Owner HF export *(pending upload)* from [ai-sage/GigaAM-v3](https://huggingface.co/ai-sage/GigaAM-v3/tree/e2e_rnnt) |
+| **GigaAM-v3 E2E (`e2e_rnnt`, FP16 IR)** | Intel Arc GPU / CPU | Experimental (opt-in) | `428 MiB` | `MIT` | [FqU/GigaAM-v3-E2E-RNNT-OpenVINO-FP16](https://huggingface.co/FqU/GigaAM-v3-E2E-RNNT-OpenVINO-FP16) (from [ai-sage/GigaAM-v3](https://huggingface.co/ai-sage/GigaAM-v3/tree/e2e_rnnt)) |
 | **Telegram TinyASR** (38 independent packs, 75 langs) | CPU (Rust SIMD) | **Native (first-class)** | `~30–38 MiB` / pack | `Apache-2.0` (VAD: `MIT`) | [TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) |
 | **OpenVINO GenAI C/C++ Runtime** (`2026.5.1.0`) | Intel Arc GPU / CPU | — | `38–47 MiB` trimmed (`137 MiB` official) | `Apache-2.0` | [Intel Archive](https://storage.openvinotoolkit.org/repositories/openvino_genai/packages/2026.5.1/linux/openvino_genai_ubuntu24_2026.5.1.0_x86_64.tar.gz) / dedicated GitHub Release *(planned)* |
 
@@ -46,8 +46,9 @@ This document tracks all upstream repositories, pinned revisions, licenses, down
 - **Upstream source:** [ai-sage/GigaAM-v3 (branch `e2e_rnnt`)](https://huggingface.co/ai-sage/GigaAM-v3/tree/e2e_rnnt)
   - **Pinned upstream commit:** `7655ad717f8122257385bb4b2f373db3697e8680`
   - **Upstream license:** `MIT`
-- **Owner Hugging Face repository:** *TBD — ready for upload from `/home/fqu/AI-Models/speech/gigaam-v3-e2e-rnnt-ov/`*
-  - Replace this line with the exact HF URL and immutable commit SHA once uploaded.
+- **Owner Hugging Face repository:** [FqU/GigaAM-v3-E2E-RNNT-OpenVINO-FP16](https://huggingface.co/FqU/GigaAM-v3-E2E-RNNT-OpenVINO-FP16)
+  - **Pinned revision:** `6391ced2edf81573ea7c79c30769865632e35f37` (public, includes Model Card `README.md` and `SHA256SUMS`)
+  - **Local verified copy (owner host):** `/home/fqu/AI-Models/speech/gigaam-v3-e2e-rnnt-ov/`
 - **Export provenance:** Exported with `torch==2.6.0+cpu` (`model.to_onnx`) → `openvino==2026.5.1` (`ov.convert_model` + `ov.save_model(..., compress_to_fp16=True)`). Verified exact character-for-character match against PyTorch reference on Intel Arc B580 (both Python OpenVINO and pure-Rust `openvino 0.11.2`).
 - **Engine:** Core `openvino` Rust crate (`ov::Core`, no `openvino-genai` required).
 - **Verified files & SHA-256 (`428 MiB` total):**
@@ -96,9 +97,11 @@ This document tracks all upstream repositories, pinned revisions, licenses, down
   - Size: `137 MiB` (`394 MiB` extracted)
   - SHA-256: `82448ac2dd1f89af7e69eb53885ef176ca3aae59e2c23d875fa23271116577b3`
   - License: `Apache-2.0` (must keep `docs/licensing/LICENSE*` and `*-third-party-programs.txt`)
-- **Planned trimmed GitHub Release asset (Phase 4):**
-  - Strips the 149 MiB NPU compiler and unused PyTorch/TF/Paddle/ONNX frontends; patches `RUNPATH=$ORIGIN` on every `.so` via `patchelf` so `dlopen` works cleanly without `LD_LIBRARY_PATH`.
-  - Measured size: `144 MiB` uncompressed / **`47 MiB` `.tar.gz`** / **`38 MiB` `.tar.zst`**.
+- **Verified trimmed GitHub Release asset (Phase 4, built 2026-12-30):**
+  - Strips the 149 MiB NPU compiler and unused PyTorch/TF/Paddle/ONNX frontends; patches `RUNPATH=$ORIGIN` on every `.so` via `patchelf` so `dlopen` works cleanly without `LD_LIBRARY_PATH`; preserves all 14 Intel licensing & third-party notices under `licenses/`.
+  - `openvino-genai-2026.5.1.0-linux-x86_64-trimmed.tar.zst`: **`33.4 MiB`** (`SHA-256`: `10d23780063520276a7e3a68c99d1b53a0482743f7f7ad1c3c09ed05e60b3c6b`)
+  - `openvino-genai-2026.5.1.0-linux-x86_64-trimmed.tar.gz`: **`46 MiB`** (`SHA-256`: `b0af27a3e0164d9eac8da527d4eedc9e70bbd21772a3b278633ee89c9cf7533c`)
+  - Verified live on Intel Arc B580 with `LD_LIBRARY_PATH` unset (`whisper-turbo` RTF `0.0427`, `gigaam-v3` RTF `0.0212`).
 
 ---
 

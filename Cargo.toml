@@ -1,9 +1,9 @@
 [package]
 name = "arc-voice"
-version = "4.0.0-alpha.1"
+version = "4.0.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
-description = "BRT ArcVoice v4 core engine — local Wayland speech-to-text for Intel Arc GPU (OpenVINO) and CPU (TinyASR)."
+description = "BRT ArcVoice v4 — local Wayland speech-to-text for Intel Arc GPU (OpenVINO) and CPU (TinyASR)."
 repository = "https://github.com/root-keeper/BRT-ArcVoice"
 
 [lib]
@@ -14,10 +14,23 @@ path = "src/lib.rs"
 name = "arc-voice"
 path = "src/main.rs"
 
+[features]
+default = ["layer-shell"]
+layer-shell = ["dep:gtk4-layer-shell"]
+
 [dependencies]
 tinyasr = { path = "third_party/tinyasr", features = ["std"] }
 openvino = { version = "0.11.2", features = ["runtime-linking"] }
 openvino-genai = { version = "0.11.2", features = ["runtime-linking"] }
+relm4 = { version = "0.11", features = ["libadwaita", "gnome_46"] }
+gtk4 = { version = "0.11", features = ["gnome_46"] }
+libadwaita = { version = "0.9", features = ["v1_5"] }
+gtk4-layer-shell = { version = "0.9", optional = true }
+ksni = { version = "0.4", features = ["blocking"] }
+ashpd = { version = "0.14", default-features = false, features = ["tokio", "global_shortcuts"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
+futures-util = "0.3"
+png = "0.18"
 anyhow = "1"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }

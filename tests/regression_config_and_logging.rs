@@ -2,7 +2,7 @@
 // Copyright (C) 2026 ByReT (FqU)
 
 use arc_voice::config::{
-    AppConfig, LanguageChoice, PasteMode, TranscriptionMode, XdgPaths,
+    AppConfig, HudPosition, LanguageChoice, PasteMode, TranscriptionMode, XdgPaths,
 };
 use arc_voice::logging::{RotatingWriter, backup_path};
 use std::fs;
@@ -29,8 +29,15 @@ fn config_roundtrip_and_corrupt_recovery() {
         idle_unload_minutes: 10,
         whisper_live_experimental: true,
         gigaam_live_experimental: false,
+        keep_tinyasr_preloaded: true,
+        gigaam_live_warning_dismissed: true,
+        realtime_autostop_warning_dismissed: true,
         custom_model_paths: [("gigaam-v3".to_string(), PathBuf::from("/tmp/m"))].into(),
+        custom_models_dir: Some(PathBuf::from("/tmp/models")),
         custom_runtime_dir: Some(PathBuf::from("/tmp/ov")),
+        ui_language: Some("ru".to_string()),
+        hud_position: HudPosition::Top,
+        autostart: true,
     };
 
     cfg.save_to_file(&cfg_path).unwrap();

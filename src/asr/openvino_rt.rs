@@ -236,6 +236,7 @@ pub fn run_precompile_subprocess(
         .arg(cache_dir)
         .arg("--runtime-dir")
         .arg(runtime_dir)
+        .stdout(std::process::Stdio::null())
         .status()
         .with_context(|| format!("spawn precompile subprocess {}", exe_path.display()))?;
 

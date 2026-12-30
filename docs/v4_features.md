@@ -57,7 +57,7 @@ Provide an explicit mode switch between:
      - **Telegram TinyASR:** primary, first-class real-time streaming model (native `tinyasr_session_push` streaming + `beam=4` second pass). Always available as CPU fallback **and** explicitly selectable as a primary model in the model selector dropdown.
      - **Whisper Large-v3 Turbo:** opt-in **experimental** real-time mode (enabled via an experimental toggle; sliding-window / LocalAgreement over VAD).
      - **GigaAM-v3 E2E (`e2e_rnnt`):** opt-in **experimental** real-time mode (enabled via an experimental toggle; VAD-bounded sliding window — ~78 ms full inference on Intel Arc B580 easily sustains real-time updates).
-     - **Whisper Large-v3 (non-turbo):** **no real-time mode** — Batch mode only (32-layer decoder is too heavy for low-latency streaming).
+     - **Whisper Large-v3 (non-turbo):** **Batch mode only** in v4.0 (no Real-Time toggle in Settings; 32-layer live streaming optimization planned later — see [docs/v4.1_features.md](v4.1_features.md)).
 
 ---
 
@@ -68,7 +68,7 @@ Provide an explicit mode switch between:
 | --- | --- | --- | --- | --- |
 | **Whisper Large-v3 Turbo** | Intel Arc GPU (OpenVINO) | Experimental (opt-in) | **Recommended** primary GPU model | Official Intel OpenVINO repo (`OpenVINO/whisper-large-v3-turbo-fp16-ov`, MIT) |
 | **Whisper Large-v3** (non-turbo) | Intel Arc GPU (OpenVINO) | No (Batch only) | Optional higher-accuracy / slower GPU alternative | Official Intel OpenVINO repo (`OpenVINO/whisper-large-v3-fp16-ov`, Apache-2.0) |
-| **GigaAM v3 E2E (`e2e_rnnt`)** | Intel Arc GPU (OpenVINO IR) / CPU | Experimental (opt-in) | High-accuracy Russian ASR (with punctuation & capitalization) | **Own verified OpenVINO IR export** published on owner's Hugging Face with pinned commit & `SHA256SUMS` (derived from `ai-sage/GigaAM-v3`, MIT) — do not rely on third-party community ports |
+| **GigaAM v3 E2E (`e2e_rnnt`)** | Intel Arc GPU (OpenVINO IR) / CPU | Experimental (opt-in) | High-accuracy Russian ASR (with punctuation & capitalization) | **Own verified OpenVINO IR export** published at [`FqU/GigaAM-v3-E2E-RNNT-OpenVINO-FP16`](https://huggingface.co/FqU/GigaAM-v3-E2E-RNNT-OpenVINO-FP16) (pinned commit `6391ced2edf81573ea7c79c30769865632e35f37`, `SHA256SUMS`, derived from `ai-sage/GigaAM-v3`, MIT) — do not rely on third-party community ports |
 | **Telegram TinyASR** | CPU (Rust SIMD) | Native (first-class) | Primary selectable CPU model & **CPU fallback** | Official `TelegramMessenger/TinyASR` (Apache-2.0); **not bundled**, each of the 38 language packs downloads independently on demand with HF language search |
 
 ### 3.2 Future Backlog Models (Post-v4)
@@ -96,7 +96,7 @@ Checked directly against `intel/openvino-rs` (`v0.11.2`), `openvinotoolkit/openv
 
 ### 4.1 Multi-Distro Floating HUD Indicator
 - Non-focus-stealing compact floating HUD showing recording state, elapsed time, live microphone level (RMS), recognition progress, and live partial text in real-time mode.
-- **KDE Plasma 6 / Hyprland / Sway:** full `gtk4-layer-shell` overlay (anchored without stealing keyboard focus or appearing in Alt+Tab).
+- **KDE Plasma 6 / Hyprland / Sway:** full `gtk4-layer-shell` overlay (anchored without stealing keyboard focus or appearing in Alt+Tab) with **9 selectable screen positions** (`Bottom Center`, `Bottom Left`, `Bottom Right`, `Top Center`, `Top Left`, `Top Right`, `Middle Left`, `Middle Right`, `Center`).
 - **GNOME fallback (confirmed as intentional tech debt):** because GNOME Mutter does not support `wlr-layer-shell` and per-recording desktop notifications are intrusive, GNOME falls back cleanly to **tray icon state (`ksni`) + audio chimes only** (zero focus stealing, zero notification spam).
 
 ### 4.2 Clipboard, Paste & Tray Controls
@@ -112,12 +112,15 @@ Checked directly against `intel/openvino-rs` (`v0.11.2`), `openvinotoolkit/openv
 - **Live microphone list refresh:** refresh PipeWire audio input sources dynamically without restarting ArcVoice (essential for Bluetooth headsets and hot-plugged USB microphones).
 - **Audio feedback cues:** clean chimes without a volume slider (optional mute/unmute toggle).
 - **VAD silence trimming:** trim leading/trailing silence and dead air via VAD before inference to reduce latency and suppress hallucinations.
-- **Auto-stop on pause (VAD):** optional hands-free mode that automatically stops recording and starts transcription after a configurable pause in speech.
+- **Auto-stop on pause (VAD):** optional hands-free mode in **Batch mode** (configurable in **seconds: `1.0–30.0 s`, step `0.5 s`, default `6.0 s`**, recommended `5–7 s`). Automatically disabled during Real-Time streaming with a one-time dismissible notice dialog (`"Don't show this again"`).
+- **Searchable multilingual language picker:** dynamically adapts to the active model — `GigaAM-v3` locked to Russian, `TinyASR` limited to installed pack languages, `Whisper Turbo` / `Whisper Large-v3` displaying all **99 official Whisper languages** in native script (`العربية`, `中文`, `Русский`, …) with cross-language EN/RU/native/code/alias search (`"arabic"` finds `العربية`).
+- **Preloaded CPU fallback (optional):** disabled by default (`keep_tinyasr_preloaded`); when enabled, keeps `TinyASR` resident in RAM (`~75–130 MiB`) for instant CPU takeover if a GPU worker fails.
 - **Audio file transcription (Drag-and-Drop):** support dragging and dropping audio files (`.wav`, `.mp3`, `.ogg`, `.m4a`, video containers, etc.) or selecting them via file picker, decoded to 16 kHz mono `f32le` via **system `ffmpeg`** (universal format support including Telegram `.ogg` Opus; stable CLI flags across older LTS versions such as Debian 12/13 and Ubuntu 24.04).
 
-### 4.5 Built-in User Replacement Dictionary (GUI Editor)
+### 4.5 Built-in User Replacement Dictionary (GUI Editor — Experimental)
+- **Status in v4.0:** marked as **Experimental** in README and Release Notes pending longer-term real-world testing against recurring ASR misspellings and domain vocabulary.
 - Local post-processing replacement dictionary for domain terms, proper nouns, and recurring ASR corrections.
-- Provide a **full built-in GUI editor** (add, edit, remove, enable/disable rules) designed for practical, manageable user dictionaries rather than raw JSON editing.
+- Provide a **full built-in GUI editor** (add, edit, remove, enable/disable rules) with inline grey placeholder examples for literal and regex entries plus live preview, designed for practical, manageable user dictionaries rather than raw JSON editing.
 
 ---
 

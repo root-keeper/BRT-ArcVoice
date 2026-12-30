@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Fedora 42 builder (produces native .rpm for Fedora)
+FROM registry.fedoraproject.org/fedora:42
+
+RUN dnf install -y --setopt=install_weak_deps=False \
+    ca-certificates \
+    curl \
+    gcc \
+    pkgconf-pkg-config \
+    gtk4-devel \
+    libadwaita-devel \
+    gtk4-layer-shell-devel \
+    rpm-build \
+    binutils \
+    file \
+    && dnf clean all
+
+ENV RUSTUP_HOME=/opt/rustup \
+    CARGO_HOME=/opt/cargo \
+    PATH="/opt/cargo/bin:/opt/rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin:${PATH}"
+
+WORKDIR /src

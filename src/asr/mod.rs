@@ -4,6 +4,8 @@
 //! Unified ASR backend abstraction designed for future expansion (including Parakeet TDT 0.6B v3).
 
 pub mod gigaam_backend;
+pub mod gpu_worker;
+pub mod live_window;
 pub mod openvino_rt;
 pub mod tinyasr_backend;
 pub mod whisper_backend;
@@ -142,6 +144,10 @@ pub trait AsrStream {
 pub trait AsrBackend: Send {
     fn kind(&self) -> ModelKind;
     fn capabilities(&self) -> BackendCapabilities;
+    /// Return explicit ISO language codes supported by the loaded model (empty means full catalog).
+    fn supported_languages(&self) -> Vec<String> {
+        Vec::new()
+    }
     fn transcribe_batch(
         &mut self,
         pcm_16k: &[f32],

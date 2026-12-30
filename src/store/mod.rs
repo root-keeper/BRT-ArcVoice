@@ -577,23 +577,24 @@ pub fn whisper_v3_manifest() -> SnapshotManifest {
     }
 }
 
-/// Verified GigaAM-v3 `e2e_rnnt` FP16 OpenVINO IR manifest (owner HF upload URL pending).
+/// Built-in pinned manifest for GigaAM-v3 `e2e_rnnt` FP16 OpenVINO IR.
 pub fn gigaam_v3_manifest() -> SnapshotManifest {
     SnapshotManifest {
         key: "gigaam-v3".to_string(),
-        repo: "PENDING_OWNER_HF_UPLOAD/gigaam-v3-e2e-rnnt-ov".to_string(),
-        revision: "local-verified-2026-12-30".to_string(),
+        repo: "FqU/GigaAM-v3-E2E-RNNT-OpenVINO-FP16".to_string(),
+        revision: "6391ced2edf81573ea7c79c30769865632e35f37".to_string(),
         base_url_override: None,
         files: vec![
             FileSpec::new("LICENSE", 299, "a3b7fb7fd2170320b9e989963108bbe3ea759bded4dbf61a32ff6ff64068aa74"),
             FileSpec::new("config.json", 1867, "02361ba9cafd6c3ec66fcdd73494c3b562a60eb2a2d1b13f3cb04ae440d93e52"),
+            FileSpec::new("export_metadata.json", 604, "79d362237b868a9b4b6bc4c5037a2facc68f579a2591f20987efd96f310ba6ba"),
             FileSpec::new("tokenizer.model", 255336, "828c12c991019eef952a960661f25a92d6ad279591e2ea466b4aeddf1d20a18a"),
             FileSpec::new("v3_e2e_rnnt_decoder.bin", 2297032, "2c2ba6cc1e7e1263ed220a98151ea3f1c9423be776d8b3a63e59284112746a07"),
-            FileSpec::new("v3_e2e_rnnt_decoder.xml", 17648, "6de81f5fc214a17ceae9d39dc6aabe73f2970de5501b5c2ac3f91f00ea6803c5"),
-            FileSpec::new("v3_e2e_rnnt_encoder.bin", 442323770, "461578cdcd74caacd743a53976fa38e275f0c3f76c77c0c998b042645222a12f"),
-            FileSpec::new("v3_e2e_rnnt_encoder.xml", 1853826, "21906355b4cac67c42ed15e48639ef1bd99db7e3bf5046f1e3aae21b5b1f9a9f"),
-            FileSpec::new("v3_e2e_rnnt_joint.bin", 1355666, "e1e8ed5408c4f9f0de5d61de3dce423119a414b6c326d4d635590a5e8c762776"),
-            FileSpec::new("v3_e2e_rnnt_joint.xml", 13726, "9b9e4846d6a721f3eb98ffbca89f4f6d6ba8c15aa1373078ee850bb3ee9fdd59"),
+            FileSpec::new("v3_e2e_rnnt_decoder.xml", 17418, "6de81f5fc214a17ceae9d39dc6aabe73f2970de5501b5c2ac3f91f00ea6803c5"),
+            FileSpec::new("v3_e2e_rnnt_encoder.bin", 442323792, "461578cdcd74caacd743a53976fa38e275f0c3f76c77c0c998b042645222a12f"),
+            FileSpec::new("v3_e2e_rnnt_encoder.xml", 1796206, "21906355b4cac67c42ed15e48639ef1bd99db7e3bf5046f1e3aae21b5b1f9a9f"),
+            FileSpec::new("v3_e2e_rnnt_joint.bin", 1355672, "e1e8ed5408c4f9f0de5d61de3dce423119a414b6c326d4d635590a5e8c762776"),
+            FileSpec::new("v3_e2e_rnnt_joint.xml", 13325, "9b9e4846d6a721f3eb98ffbca89f4f6d6ba8c15aa1373078ee850bb3ee9fdd59"),
         ],
     }
 }
