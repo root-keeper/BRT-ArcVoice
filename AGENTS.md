@@ -10,6 +10,7 @@ This file defines mandatory rules, architectural invariants, and navigation poin
 | --- | --- |
 | [docs/HANDOFF.md](docs/HANDOFF.md) | Current state, exact local paths, pending owner actions, and next step to resume work |
 | [docs/v4_features.md](docs/v4_features.md) | Canonical v4 feature requirements, confirmed scope, explicit exclusions, and Phase 0 benchmark results |
+| [docs/v4.1_features.md](docs/v4.1_features.md) | Planned minor-release v4.1 backlog (always-on Real-Time listening, Whisper Large-v3 live, Parakeet TDT) |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | v4 Rust + GTK4/Relm4 system design, traits, dataflows, Wayland/HUD/runtime loading, and XDG layout |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Phased execution plan (Phase 0–4 + Post-v4 backlog) with acceptance criteria and tracked tech debt |
 | [docs/MODEL_SOURCE.md](docs/MODEL_SOURCE.md) | Model provenance, Hugging Face links, pinned revisions, licenses, SHA-256 digests, and OpenVINO runtime URLs |
@@ -57,5 +58,25 @@ On the owner's Debian 14 host, `/home` is snapshotted by Btrfs/Snapper, while `/
 - **Do NOT re-introduce explicitly rejected scope:**
   - No `Qwen3-ASR` (`1.7B` or `0.6B`), no C++ shim, no Python worker.
   - No automatic terminal window detection for `Ctrl+Shift+V`.
-  - No manual "Release VRAM now" button (`Quit` and Batch-mode idle auto-unload cover this).
+  - No manual "Release VRAM now" button (`Quit`, Batch-mode idle auto-unload, and isolated `--gpu-worker` termination cover this).
   - No Qwen context presets, no chime volume slider, no per-recording GNOME notification spam.
+
+---
+
+## 4. Adding a New ASR Model or Language (Contributor / Fork Guide)
+
+ArcVoice v4 is structured so new engines or languages can be added without refactoring the UI or pipeline orchestration:
+
+1. **Register the model ID & capabilities** in `src/asr/mod.rs`:
+   - Add a variant to `ModelKind` (e.g., `ParakeetTdt06bV3`), update `from_id()` / `id()`, and fill `capabilities_for()` (`device`, `supports_live_native`, `supports_live_experimental`, `supports_context_biasing`, `max_chunk_sec`).
+2. **Implement `AsrBackend`** in a new module `src/asr/<model>_backend.rs`:
+   - Implement `kind()`, `capabilities()`, `supported_languages()`, `transcribe_batch()`, and optionally `start_stream()` (reusing `src/asr/live_window.rs` for batch-oriented engines).
+3. **Wire GPU isolation (if OpenVINO/GPU-based)** in `src/asr/gpu_worker.rs` and `src/controller.rs`:
+   - Handle the new `ModelKind` inside `run_gpu_worker_main()` so exiting the subprocess reclaims 100% of GPU VRAM (`0.0 MiB`).
+4. **Add languages to the searchable catalog** in `src/languages.rs`:
+   - Add missing `LanguageEntry` items (native script `native`, `en`, `ru`, ISO `code`, `aliases`) and extend `languages_for_model()` so the search popover automatically filters to the new model's languages.
+5. **Add download manifest & UI metadata**:
+   - Add pinned HF snapshot manifest in `src/store/mod.rs` (with `SHA-256` / Git blob digests — never bundle weights in Git).
+   - Register display label and availability in `src/controller.rs` (`manifest_for_model`, `is_valid_model_dir`, `list_model_availability`) and `src/ui/app.rs` (`friendly_model_label`).
+6. **Add tests**:
+   - Offline mock tests in `tests/` (`cargo test`) + opt-in `#[ignore]` hardware verification in `tests/hw_regression.rs`.

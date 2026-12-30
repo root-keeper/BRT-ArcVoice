@@ -3,22 +3,26 @@
 
 //! Whisper Large-v3 Turbo and Whisper Large-v3 backend via `openvino-genai 0.11.2` (`runtime-linking`).
 
+use super::live_window::{LiveWindowConfig, SlidingWindowStream};
 use super::openvino_rt::{OpenVinoRuntimePaths, ensure_runtime_loaded};
 use super::{
-    AsrBackend, BackendCapabilities, ModelKind, TranscribeRequest, TranscribeResult,
+    AsrBackend, AsrStream, BackendCapabilities, ModelKind, TranscribeRequest, TranscribeResult,
     capabilities_for,
 };
 use crate::audio::SAMPLE_RATE;
+use crate::audio::vad::SileroVad;
 use crate::config::LanguageChoice;
 use anyhow::{Context, Result};
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Instant;
 
 /// Whisper OpenVINO GenAI backend running on Intel Arc GPU.
 pub struct WhisperOpenVinoBackend {
     kind: ModelKind,
     pipe: openvino_genai::WhisperPipeline,
+    vad: Option<Arc<SileroVad>>,
 }
 
 impl WhisperOpenVinoBackend {
@@ -47,7 +51,50 @@ impl WhisperOpenVinoBackend {
         )
         .with_context(|| format!("load WhisperPipeline from {}", model_dir.display()))?;
 
-        Ok(Self { kind, pipe })
+        Ok(Self {
+            kind,
+            pipe,
+            vad: None,
+        })
+    }
+
+    /// Attach or clear the shared Silero VAD instance used for experimental live streaming.
+    pub fn set_vad(&mut self, vad: Option<Arc<SileroVad>>) {
+        self.vad = vad;
+    }
+
+    /// Builder-style helper to attach a shared Silero VAD instance.
+    pub fn with_vad(mut self, vad: Option<Arc<SileroVad>>) -> Self {
+        self.vad = vad;
+        self
+    }
+
+    fn decode_pcm(&mut self, pcm_16k: &[f32], language: &LanguageChoice) -> Result<String> {
+        if pcm_16k.is_empty() {
+            return Ok(String::new());
+        }
+
+        let mut cfg = self
+            .pipe
+            .get_generation_config()
+            .context("get WhisperGenerationConfig")?;
+        if let Some(tok) = Self::map_language_token(language) {
+            cfg.set_language(&tok).context("set whisper language")?;
+        }
+        cfg.set_task("transcribe").context("set whisper task")?;
+        cfg.set_return_timestamps(false)
+            .context("set whisper return_timestamps")?;
+
+        let res = self
+            .pipe
+            .generate(pcm_16k, Some(&cfg))
+            .context("WhisperPipeline::generate")?;
+        let text = res
+            .get_string()
+            .context("WhisperDecodedResults::get_string")?
+            .trim()
+            .to_string();
+        Ok(text)
     }
 
     /// Map a `LanguageChoice` to a Whisper language token (`<|ru|>`, `<|en|>`, etc.).
@@ -94,28 +141,9 @@ impl AsrBackend for WhisperOpenVinoBackend {
             });
         }
 
-        let mut cfg = self
-            .pipe
-            .get_generation_config()
-            .context("get WhisperGenerationConfig")?;
-        if let Some(tok) = Self::map_language_token(&req.language) {
-            cfg.set_language(&tok).context("set whisper language")?;
-        }
-        cfg.set_task("transcribe").context("set whisper task")?;
-        cfg.set_return_timestamps(false)
-            .context("set whisper return_timestamps")?;
-
         let t0 = Instant::now();
-        let res = self
-            .pipe
-            .generate(pcm_16k, Some(&cfg))
-            .context("WhisperPipeline::generate")?;
+        let text = self.decode_pcm(pcm_16k, &req.language)?;
         let elapsed_sec = t0.elapsed().as_secs_f32();
-        let text = res
-            .get_string()
-            .context("WhisperDecodedResults::get_string")?
-            .trim()
-            .to_string();
 
         Ok(TranscribeResult {
             text,
@@ -123,5 +151,18 @@ impl AsrBackend for WhisperOpenVinoBackend {
             duration_sec,
             elapsed_sec,
         })
+    }
+
+    fn start_stream(&mut self, req: &TranscribeRequest) -> Result<Box<dyn AsrStream + '_>> {
+        if self.kind == ModelKind::WhisperLargeV3 {
+            anyhow::bail!("model whisper-v3 does not support live streaming (Batch only)");
+        }
+        let vad = self.vad.clone();
+        let lang = req.language.clone();
+        Ok(Box::new(SlidingWindowStream::new(
+            LiveWindowConfig::whisper_turbo_default(),
+            vad,
+            move |pcm| self.decode_pcm(pcm, &lang),
+        )))
     }
 }

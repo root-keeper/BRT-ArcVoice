@@ -154,6 +154,51 @@ impl LanguageChoice {
     }
 }
 
+/// Screen anchor position for the floating Wayland HUD pill.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HudPosition {
+    #[default]
+    Bottom,
+    BottomLeft,
+    BottomRight,
+    Top,
+    TopLeft,
+    TopRight,
+    Left,
+    Right,
+    Center,
+}
+
+impl HudPosition {
+    /// Ordered list of all HUD anchor positions matching the settings dropdown.
+    pub const ALL: [Self; 9] = [
+        Self::Bottom,
+        Self::BottomLeft,
+        Self::BottomRight,
+        Self::Top,
+        Self::TopLeft,
+        Self::TopRight,
+        Self::Left,
+        Self::Right,
+        Self::Center,
+    ];
+
+    pub fn from_index(idx: u32) -> Self {
+        Self::ALL
+            .get(idx as usize)
+            .copied()
+            .unwrap_or(Self::Bottom)
+    }
+
+    pub fn to_index(self) -> u32 {
+        Self::ALL
+            .iter()
+            .position(|&p| p == self)
+            .unwrap_or(0) as u32
+    }
+}
+
 /// Persistent ArcVoice v4 application settings.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -173,8 +218,22 @@ pub struct AppConfig {
     pub idle_unload_minutes: u32,
     pub whisper_live_experimental: bool,
     pub gigaam_live_experimental: bool,
+    /// Keep TinyASR preloaded in RAM (~75–130 MiB) for instant CPU fallback if GPU fails.
+    pub keep_tinyasr_preloaded: bool,
+    /// Suppress the experimental GigaAM-v3 live streaming warning dialog.
+    pub gigaam_live_warning_dismissed: bool,
+    /// Suppress the notice that VAD auto-stop is disabled in Real-Time streaming mode.
+    pub realtime_autostop_warning_dismissed: bool,
     pub custom_model_paths: BTreeMap<String, PathBuf>,
+    /// Optional user-selected directory where downloaded models are stored.
+    pub custom_models_dir: Option<PathBuf>,
     pub custom_runtime_dir: Option<PathBuf>,
+    /// Optional UI locale override (`None` = system default, `Some("en")` or `Some("ru")`).
+    pub ui_language: Option<String>,
+    /// Floating HUD anchor position on compositors supporting `wlr-layer-shell`.
+    pub hud_position: HudPosition,
+    /// Whether login autostart desktop entry is enabled.
+    pub autostart: bool,
 }
 
 impl Default for AppConfig {
@@ -190,12 +249,19 @@ impl Default for AppConfig {
             preserve_clipboard: true,
             vad_trim_silence: true,
             vad_auto_stop: false,
-            vad_auto_stop_pause_ms: 1500,
+            vad_auto_stop_pause_ms: 6000,
             idle_unload_minutes: 5,
             whisper_live_experimental: false,
             gigaam_live_experimental: false,
+            keep_tinyasr_preloaded: false,
+            gigaam_live_warning_dismissed: false,
+            realtime_autostop_warning_dismissed: false,
             custom_model_paths: BTreeMap::new(),
+            custom_models_dir: None,
             custom_runtime_dir: None,
+            ui_language: None,
+            hud_position: HudPosition::Bottom,
+            autostart: false,
         }
     }
 }

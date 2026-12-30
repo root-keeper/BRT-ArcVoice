@@ -105,13 +105,19 @@ fn pactl_parsing_mime_selection_and_capabilities_matrix() {
       {"name":"alsa_output.pci.monitor","description":"Monitor of Built-in"},
       {"name":"alsa_input.usb-mic","description":"USB Microphone"},
       {"name":"bluez_input.12_34","description":""},
-      {"name":"alsa_input.null-desc","description":"(null)"}
+      {"name":"alsa_input.null-desc","description":"(null)"},
+      {"name":"alsa_input.fifine","description":"(null)","properties":{"device.description":"fifine Chat","node.nick":"fifine Chat"}},
+      {"name":"alsa_input.hda","description":"(null)","properties":{"device.description":"(null)","alsa.card_name":"HDA Intel PCH","node.nick":"ALC897 Analog"}},
+      {"name":"alsa_input.prod","description":"(null)","properties":{"device.product.name":"Studio USB"}}
     ]"#;
     let sources = parse_pactl_sources_json(pactl_json).unwrap();
-    assert_eq!(sources.len(), 3);
+    assert_eq!(sources.len(), 6);
     assert_eq!(sources[0].description, "USB Microphone");
     assert_eq!(sources[1].description, "bluez_input.12_34");
     assert_eq!(sources[2].description, "alsa_input.null-desc");
+    assert_eq!(sources[3].description, "fifine Chat");
+    assert_eq!(sources[4].description, "HDA Intel PCH — ALC897 Analog");
+    assert_eq!(sources[5].description, "Studio USB");
 
     assert_eq!(
         pick_text_mime("image/png\ntext/plain;charset=utf-8\n"),

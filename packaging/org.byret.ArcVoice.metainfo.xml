@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.byret.ArcVoice</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>BRT ArcVoice</name>
+  <summary>Local Wayland speech-to-text for Intel Arc GPU and CPU</summary>
+  <description>
+    <p>
+      BRT ArcVoice is a fast, native Rust + GTK4/libadwaita local speech-to-text
+      application for Linux Wayland desktops (KDE Plasma 6, GNOME, Hyprland, Sway).
+    </p>
+    <p>
+      Supports Intel Arc GPU models via on-demand OpenVINO (Whisper Large-v3 Turbo,
+      Whisper Large-v3, GigaAM-v3 E2E) and out-of-the-box CPU recognition and live
+      streaming via Telegram TinyASR.
+    </p>
+  </description>
+  <launchable type="desktop-id">org.byret.ArcVoice.desktop</launchable>
+  <url type="homepage">https://github.com/root-keeper/BRT-ArcVoice</url>
+  <developer id="org.byret">
+    <name>ByReT (FqU)</name>
+  </developer>
+  <releases>
+    <release version="4.0.0" date="2026-12-30">
+      <description>
+        <p>Complete Rust + GTK4/Relm4 rewrite with native TinyASR live streaming, isolated OpenVINO GPU worker, 100-language picker, and cross-distro Wayland packaging.</p>
+      </description>
+    </release>
+  </releases>
+</component>

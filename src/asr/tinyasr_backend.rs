@@ -8,6 +8,7 @@ use super::{
     TranscribeResult, capabilities_for,
 };
 use crate::audio::SAMPLE_RATE;
+use crate::audio::capture::compute_rms;
 use crate::config::LanguageChoice;
 use anyhow::{Context, Result};
 use std::fs;
@@ -117,6 +118,10 @@ impl AsrBackend for TinyAsrBackend {
         capabilities_for(&self.kind())
     }
 
+    fn supported_languages(&self) -> Vec<String> {
+        self.langs()
+    }
+
     fn transcribe_batch(
         &mut self,
         pcm_16k: &[f32],
@@ -158,28 +163,156 @@ impl AsrBackend for TinyAsrBackend {
     }
 
     fn start_stream(&mut self, req: &TranscribeRequest) -> Result<Box<dyn AsrStream + '_>> {
-        let (lang, _detected) = self.resolve_language(&req.language, None);
-        let mut session = tinyasr::Session::new(&self.models, &lang, tinyasr::Options::default())
-            .map_err(|e| anyhow::anyhow!("tinyasr Session::new({lang}): {e}"))?;
-        if !req.context_phrases.is_empty() {
-            let refs: Vec<&str> = req.context_phrases.iter().map(String::as_str).collect();
-            session.set_context_phrases(&refs, tinyasr::DEFAULT_CONTEXT_SCORE);
+        let multi_lang = self.models.langs().len() > 1;
+        if req.language == LanguageChoice::Auto && self.lid.is_some() && multi_lang {
+            let lid = self.lid.as_mut().expect("checked is_some");
+            return Ok(Box::new(TinyAsrStream {
+                state: StreamState::Detecting {
+                    models: &self.models,
+                    lid,
+                    context_phrases: req.context_phrases.clone(),
+                    buffer: Vec::new(),
+                    voiced_samples: 0,
+                },
+            }));
         }
-        Ok(Box::new(TinyAsrStream { session }))
+
+        let (lang, _detected) = self.resolve_language(&req.language, None);
+        let session = create_session(&self.models, &lang, &req.context_phrases)?;
+        Ok(Box::new(TinyAsrStream {
+            state: StreamState::Active { session },
+        }))
     }
 }
 
+const LID_MIN_BUFFER_SAMPLES: usize = 16_000; // 1.0 s
+const LID_MIN_VOICED_SAMPLES: usize = 4_800; // 0.3 s
+const LID_MAX_BUFFER_SAMPLES: usize = 32_000; // 2.0 s
+const LID_VOICE_RMS: f32 = 0.008;
+
+fn create_session<'m>(
+    models: &'m tinyasr::Models,
+    lang: &str,
+    context_phrases: &[String],
+) -> Result<tinyasr::Session<'m>> {
+    let mut session = tinyasr::Session::new(models, lang, tinyasr::Options::default())
+        .map_err(|e| anyhow::anyhow!("tinyasr Session::new({lang}): {e}"))?;
+    if !context_phrases.is_empty() {
+        let refs: Vec<&str> = context_phrases.iter().map(String::as_str).collect();
+        session.set_context_phrases(&refs, tinyasr::DEFAULT_CONTEXT_SCORE);
+    }
+    Ok(session)
+}
+
+enum StreamState<'m> {
+    Detecting {
+        models: &'m tinyasr::Models,
+        lid: &'m mut tinyasr::lid::Model,
+        context_phrases: Vec<String>,
+        buffer: Vec<f32>,
+        voiced_samples: usize,
+    },
+    Active {
+        session: tinyasr::Session<'m>,
+    },
+    Done,
+}
+
 struct TinyAsrStream<'m> {
-    session: tinyasr::Session<'m>,
+    state: StreamState<'m>,
+}
+
+impl<'m> TinyAsrStream<'m> {
+    fn finalize_detection(
+        models: &'m tinyasr::Models,
+        lid: &'m mut tinyasr::lid::Model,
+        context_phrases: &[String],
+        buffer: &[f32],
+    ) -> Result<(tinyasr::Session<'m>, Vec<StreamEvent>)> {
+        let available = models.langs();
+        let lang = lid
+            .detect(buffer, &available)
+            .map(|(code, _prob)| code)
+            .unwrap_or_else(|| available.first().copied().unwrap_or("en").to_string());
+        log::debug!("tinyasr live tinylid selected language '{lang}' ({} samples)", buffer.len());
+        let mut session = create_session(models, &lang, context_phrases)?;
+        let mut events = Vec::new();
+        for chunk in buffer.chunks(1600) {
+            events.extend(map_events(session.push(chunk)));
+        }
+        Ok((session, events))
+    }
 }
 
 impl AsrStream for TinyAsrStream<'_> {
     fn push(&mut self, pcm_16k: &[f32]) -> Result<Vec<StreamEvent>> {
-        Ok(map_events(self.session.push(pcm_16k)))
+        if pcm_16k.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let current = std::mem::replace(&mut self.state, StreamState::Done);
+        match current {
+            StreamState::Detecting {
+                models,
+                lid,
+                context_phrases,
+                mut buffer,
+                mut voiced_samples,
+            } => {
+                buffer.extend_from_slice(pcm_16k);
+                if compute_rms(pcm_16k) >= LID_VOICE_RMS {
+                    voiced_samples += pcm_16k.len();
+                }
+
+                let ready = (buffer.len() >= LID_MIN_BUFFER_SAMPLES
+                    && voiced_samples >= LID_MIN_VOICED_SAMPLES)
+                    || buffer.len() >= LID_MAX_BUFFER_SAMPLES;
+                if !ready {
+                    self.state = StreamState::Detecting {
+                        models,
+                        lid,
+                        context_phrases,
+                        buffer,
+                        voiced_samples,
+                    };
+                    return Ok(Vec::new());
+                }
+
+                let (session, events) =
+                    Self::finalize_detection(models, lid, &context_phrases, &buffer)?;
+                self.state = StreamState::Active { session };
+                Ok(events)
+            }
+            StreamState::Active { mut session } => {
+                let events = map_events(session.push(pcm_16k));
+                self.state = StreamState::Active { session };
+                Ok(events)
+            }
+            StreamState::Done => Ok(Vec::new()),
+        }
     }
 
     fn finish(&mut self) -> Result<Vec<StreamEvent>> {
-        Ok(map_events(self.session.finish()))
+        let current = std::mem::replace(&mut self.state, StreamState::Done);
+        match current {
+            StreamState::Detecting {
+                models,
+                lid,
+                context_phrases,
+                buffer,
+                ..
+            } => {
+                if buffer.is_empty() {
+                    return Ok(Vec::new());
+                }
+                let (mut session, mut events) =
+                    Self::finalize_detection(models, lid, &context_phrases, &buffer)?;
+                events.extend(map_events(session.finish()));
+                Ok(events)
+            }
+            StreamState::Active { mut session } => Ok(map_events(session.finish())),
+            StreamState::Done => Ok(Vec::new()),
+        }
     }
 }
 
@@ -193,12 +326,9 @@ fn map_events(events: Vec<tinyasr::Event>) -> Vec<StreamEvent> {
                     out.push(StreamEvent::Commit(text));
                 }
             }
-            tinyasr::Event::Replace(words) => {
-                let text = join_words(&words);
-                if !text.is_empty() {
-                    out.push(StreamEvent::Commit(text));
-                }
-            }
+            // `tinypar` emits `Event::Replace` at `finish()` containing ALL previously committed
+            // words formatted into paragraphs; ignoring it prevents duplicate pastes in live mode.
+            tinyasr::Event::Replace(_) => {}
             tinyasr::Event::Partial { open, tail } => {
                 let mut combined = join_words(&open);
                 let tail_text = join_words(&tail);

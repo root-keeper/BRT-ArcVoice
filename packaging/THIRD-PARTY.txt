@@ -1,0 +1,37 @@
+BRT™ ArcVoice v4 — Third-Party Software Notices
+===============================================
+
+BRT™ ArcVoice first-party code and icons are licensed under GPL-3.0-or-later.
+See LICENSE and NOTICE for full details.
+
+1. Vendored Pure-Rust Library
+   - Telegram TinyASR (`third_party/tinyasr`, commit c2e03f2, API v10)
+     Source: https://github.com/dkaraush/tinyasr
+     License: Apache-2.0 (see tinyasr-LICENSE)
+     Note: No model weights are bundled in source or binary packages.
+
+2. Statically Linked Rust Crates (from Cargo.lock)
+   - gtk4, libadwaita, gtk4-layer-shell, relm4: MIT / Apache-2.0
+   - openvino, openvino-genai (0.11.2, runtime-linking): Apache-2.0
+   - ashpd, ksni, tokio, futures-util: MIT / Apache-2.0
+   - serde, serde_json, anyhow, thiserror, chrono, log, regex: MIT / Apache-2.0
+   - sha2, sha1, hex, flate2, tar, zstd, png, rustfft, ureq, libc, libloading:
+     MIT / Apache-2.0 / BSD-3-Clause / Zlib
+
+3. Dynamically Linked System Libraries (not bundled in native DEB/RPM/Arch)
+   - GTK 4 (LGPL-2.1-or-later), libadwaita (LGPL-2.1-or-later),
+     gtk4-layer-shell (MIT), GLib/GIO/GObject (LGPL-2.1-or-later),
+     Cairo (LGPL-2.1-only OR MPL-1.1), Pango (LGPL-2.0-or-later),
+     GdkPixbuf (LGPL-2.1-or-later), glibc (LGPL-2.1-or-later).
+
+4. External Runtime Tools (invoked via subprocess, not bundled)
+   - PipeWire (`pw-record`, `pw-play`), PulseAudio CLI (`pactl`),
+     `wl-clipboard` (`wl-copy`, `wl-paste`), `ffmpeg`.
+
+5. On-Demand Downloads (excluded from packages; separate upstream licenses)
+   - OpenVINO + OpenVINO GenAI 2026.5.1.0 C/C++ Runtime: Apache-2.0
+     (distributed separately with full Intel LICENSE & third-party notices)
+   - Whisper Large-v3 Turbo (OpenVINO): MIT
+   - Whisper Large-v3 (OpenVINO): Apache-2.0
+   - GigaAM-v3 E2E RNNT (OpenVINO FP16): MIT
+   - Telegram TinyASR language packs: Apache-2.0 (Silero VAD: MIT)

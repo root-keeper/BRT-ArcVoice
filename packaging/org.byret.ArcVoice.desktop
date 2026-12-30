@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=BRT ArcVoice
+GenericName=Local Speech-to-Text
+Comment=Local Wayland speech-to-text for Intel Arc GPU (OpenVINO) and CPU (TinyASR)
+Comment[ru]=Локальное распознавание речи для Wayland на Intel Arc GPU (OpenVINO) и CPU (TinyASR)
+Exec=arc-voice
+Icon=org.byret.ArcVoice
+Terminal=false
+Categories=AudioVideo;Audio;Utility;
+Keywords=speech;voice;dictation;stt;asr;whisper;gigaam;tinyasr;wayland;
+StartupWMClass=org.byret.ArcVoice
+StartupNotify=false

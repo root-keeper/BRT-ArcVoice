@@ -4,9 +4,10 @@
 //! GigaAM-v3 E2E (`e2e_rnnt`) backend via core `openvino 0.11.2` (`runtime-linking`) with
 //! pure-Rust 64-bin HTK log-mel frontend, cached greedy RNN-T decoding, and SentencePiece decoder.
 
+use super::live_window::{LiveWindowConfig, SlidingWindowStream};
 use super::openvino_rt::{OpenVinoRuntimePaths, ensure_runtime_loaded};
 use super::{
-    AsrBackend, BackendCapabilities, ModelKind, TranscribeRequest, TranscribeResult,
+    AsrBackend, AsrStream, BackendCapabilities, ModelKind, TranscribeRequest, TranscribeResult,
     capabilities_for,
 };
 use crate::audio::SAMPLE_RATE;
@@ -510,6 +511,10 @@ impl AsrBackend for GigaAmOpenVinoBackend {
         capabilities_for(&self.kind())
     }
 
+    fn supported_languages(&self) -> Vec<String> {
+        vec!["ru".to_string()]
+    }
+
     fn transcribe_batch(
         &mut self,
         pcm_16k: &[f32],
@@ -541,5 +546,15 @@ impl AsrBackend for GigaAmOpenVinoBackend {
             duration_sec,
             elapsed_sec: t0.elapsed().as_secs_f32(),
         })
+    }
+
+    fn start_stream(&mut self, _req: &TranscribeRequest) -> Result<Box<dyn AsrStream + '_>> {
+        let vad = self.vad.clone();
+        let backend: &GigaAmOpenVinoBackend = self;
+        Ok(Box::new(SlidingWindowStream::new(
+            LiveWindowConfig::gigaam_default(),
+            vad,
+            move |pcm| backend.decode_chunk(pcm),
+        )))
     }
 }

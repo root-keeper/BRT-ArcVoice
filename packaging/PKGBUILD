@@ -1,0 +1,66 @@
+# Maintainer: ByReT (FqU) <https://github.com/root-keeper/BRT-ArcVoice>
+pkgname=brt-arcvoice
+pkgver=4.0.0
+pkgrel=1
+pkgdesc="Local Wayland speech-to-text for Intel Arc GPU (OpenVINO) and CPU (TinyASR)"
+arch=('x86_64')
+url="https://github.com/root-keeper/BRT-ArcVoice"
+license=('GPL-3.0-or-later')
+depends=(
+  'gtk4>=4.14'
+  'libadwaita>=1.5'
+  'gtk4-layer-shell'
+  'pipewire'
+  'libpulse'
+  'wl-clipboard'
+  'ffmpeg'
+  'hicolor-icon-theme'
+)
+makedepends=(
+  'cargo>=1.93'
+  'pkgconf'
+)
+optdepends=(
+  'intel-compute-runtime: Intel Arc / Xe GPU acceleration for OpenVINO models'
+  'xdg-desktop-portal: GlobalShortcuts portal support across Wayland compositors'
+)
+provides=('arc-voice')
+conflicts=('arc-voice')
+source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+prepare() {
+  cd "BRT-ArcVoice-${pkgver}"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "BRT-ArcVoice-${pkgver}"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo build --frozen --release
+}
+
+check() {
+  cd "BRT-ArcVoice-${pkgver}"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo test --frozen
+}
+
+package() {
+  cd "BRT-ArcVoice-${pkgver}"
+  install -Dm755 "target/release/arc-voice" "${pkgdir}/usr/bin/arc-voice"
+  ln -s arc-voice "${pkgdir}/usr/bin/arc-voice-toggle"
+  install -Dm644 "packaging/org.byret.ArcVoice.desktop" \
+    "${pkgdir}/usr/share/applications/org.byret.ArcVoice.desktop"
+  install -Dm644 "packaging/org.byret.ArcVoice.metainfo.xml" \
+    "${pkgdir}/usr/share/metainfo/org.byret.ArcVoice.metainfo.xml"
+  install -Dm644 "assets/icon_ready.png" \
+    "${pkgdir}/usr/share/icons/hicolor/64x64/apps/org.byret.ArcVoice.png"
+  install -Dm644 "LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+  install -Dm644 "NOTICE" "${pkgdir}/usr/share/doc/${pkgname}/NOTICE"
+  install -Dm644 "packaging/THIRD-PARTY.txt" "${pkgdir}/usr/share/doc/${pkgname}/THIRD-PARTY.txt"
+  install -Dm644 "third_party/tinyasr/LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/tinyasr-LICENSE"
+}

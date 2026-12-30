@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Debian 13 (Trixie) builder (glibc 2.41, GTK 4.18, libadwaita 1.7; compatible with Debian 13 & 14)
+FROM docker.io/library/debian:trixie-slim
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    gcc \
+    libc6-dev \
+    pkg-config \
+    libgtk-4-dev \
+    libadwaita-1-dev \
+    libgtk4-layer-shell-dev \
+    dpkg-dev \
+    fakeroot \
+    binutils \
+    file \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV RUSTUP_HOME=/opt/rustup \
+    CARGO_HOME=/opt/cargo \
+    PATH="/opt/cargo/bin:/opt/rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin:${PATH}"
+
+WORKDIR /src

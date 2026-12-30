@@ -79,21 +79,22 @@ pub fn restore_clipboard(snapshot: &ClipboardSnapshot) -> Result<()> {
 }
 
 fn copy_bytes(mime: &str, bytes: &[u8]) -> Result<()> {
+    // wl-copy forks a background clipboard daemon that inherits piped stdio FDs;
+    // keep stderr directed to /dev/null so `child.wait()` returns immediately.
     let mut child = Command::new("wl-copy")
         .args(["--type", mime])
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::null())
         .spawn()
         .context("failed to spawn wl-copy (is wl-clipboard installed?)")?;
 
     if let Some(mut stdin) = child.stdin.take() {
         stdin.write_all(bytes).context("write to wl-copy stdin")?;
     }
-    let out = child.wait_with_output().context("wait for wl-copy")?;
-    if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        anyhow::bail!("wl-copy exited with {}: {}", out.status, stderr.trim());
+    let status = child.wait().context("wait for wl-copy")?;
+    if !status.success() {
+        anyhow::bail!("wl-copy exited with {status}");
     }
     Ok(())
 }

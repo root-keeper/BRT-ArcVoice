@@ -33,6 +33,11 @@ impl SileroVad {
         Ok(Self { inner })
     }
 
+    /// Compute speech probability for a single 512-sample (`32 ms`) frame using caller-owned state.
+    pub fn chunk_probability(&self, state: &mut VadState, frame_512: &[f32]) -> f32 {
+        self.inner.chunk(state, frame_512)
+    }
+
     /// Compute per-chunk speech probabilities (one value per `VAD_CHUNK_SAMPLES` samples).
     pub fn speech_probabilities(&self, pcm: &[f32]) -> Vec<f32> {
         let mut state = VadState::new();
