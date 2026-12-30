@@ -1,0 +1,263 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 ByReT (FqU)
+
+//! XDG path resolution and atomic JSON configuration persistence.
+
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::env;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+
+/// Application directories honoring XDG Base Directory specification and
+/// optional ArcVoice-specific environment overrides.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct XdgPaths {
+    pub config_dir: PathBuf,
+    pub data_dir: PathBuf,
+    pub models_dir: PathBuf,
+    pub runtime_dir_managed: PathBuf,
+    pub cache_dir: PathBuf,
+    pub ov_cache_dir: PathBuf,
+    pub runtime_ipc_dir: PathBuf,
+}
+
+impl XdgPaths {
+    /// Discover paths from the current process environment.
+    pub fn discover() -> Self {
+        let home = env::var_os("HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .unwrap_or_else(|| PathBuf::from("/tmp"));
+
+        let xdg_dir = |var: &str, fallback_rel: &str| -> PathBuf {
+            env::var_os(var)
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+                .unwrap_or_else(|| home.join(fallback_rel))
+        };
+
+        let config_dir = xdg_dir("XDG_CONFIG_HOME", ".config").join("arcvoice");
+        let data_dir = xdg_dir("XDG_DATA_HOME", ".local/share").join("arcvoice");
+        let cache_dir = xdg_dir("XDG_CACHE_HOME", ".cache").join("arcvoice");
+
+        let models_dir = env::var_os("ARCVOICE_MODELS_DIR")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .unwrap_or_else(|| data_dir.join("models"));
+
+        let runtime_dir_managed = env::var_os("ARCVOICE_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .unwrap_or_else(|| data_dir.join("runtime"));
+
+        let ov_cache_dir = cache_dir.join("ov_cache");
+
+        let runtime_ipc_dir = env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .unwrap_or_else(|| {
+                // SAFETY: getuid has no preconditions and cannot fail.
+                let uid = unsafe { libc::getuid() };
+                PathBuf::from(format!("/run/user/{uid}"))
+            });
+
+        Self {
+            config_dir,
+            data_dir,
+            models_dir,
+            runtime_dir_managed,
+            cache_dir,
+            ov_cache_dir,
+            runtime_ipc_dir,
+        }
+    }
+
+    pub fn config_file(&self) -> PathBuf {
+        self.config_dir.join("config_v4.json")
+    }
+
+    pub fn dictionary_file(&self) -> PathBuf {
+        self.config_dir.join("dictionary.json")
+    }
+
+    pub fn log_file(&self) -> PathBuf {
+        self.cache_dir.join("arcvoice.log")
+    }
+
+    pub fn ipc_socket(&self) -> PathBuf {
+        self.runtime_ipc_dir.join("arc_voice.sock")
+    }
+
+    pub fn instance_lock(&self) -> PathBuf {
+        self.runtime_ipc_dir.join("arc_voice.lock")
+    }
+
+    pub fn model_ov_cache(&self, model_id: &str) -> PathBuf {
+        self.ov_cache_dir.join(model_id)
+    }
+}
+
+/// Transcription workflow mode.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TranscriptionMode {
+    #[default]
+    Batch,
+    RealTime,
+}
+
+/// Clipboard / auto-paste insertion behavior.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PasteMode {
+    #[default]
+    CtrlV,
+    CtrlShiftV,
+    CopyOnly,
+}
+
+/// Recognition language preference.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LanguageChoice {
+    #[default]
+    Auto,
+    Russian,
+    English,
+    Code(String),
+}
+
+impl LanguageChoice {
+    /// Parse a CLI or UI language token (`auto`, `ru`, `en`, or ISO code).
+    pub fn from_token(token: &str) -> Self {
+        let trimmed = token.trim();
+        match trimmed.to_ascii_lowercase().as_str() {
+            "" | "auto" => Self::Auto,
+            "ru" | "russian" => Self::Russian,
+            "en" | "english" => Self::English,
+            _ => Self::Code(trimmed.to_string()),
+        }
+    }
+
+    /// Return the ISO-like language code if explicitly chosen, or `None` for auto-detect.
+    pub fn as_iso_code(&self) -> Option<&str> {
+        match self {
+            Self::Auto => None,
+            Self::Russian => Some("ru"),
+            Self::English => Some("en"),
+            Self::Code(code) if !code.trim().is_empty() => Some(code.trim()),
+            Self::Code(_) => None,
+        }
+    }
+}
+
+/// Persistent ArcVoice v4 application settings.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppConfig {
+    pub active_model: String,
+    pub transcription_mode: TranscriptionMode,
+    pub paste_mode: PasteMode,
+    pub language: LanguageChoice,
+    pub microphone: Option<String>,
+    pub trailing_space: bool,
+    pub chimes_muted: bool,
+    pub preserve_clipboard: bool,
+    pub vad_trim_silence: bool,
+    pub vad_auto_stop: bool,
+    pub vad_auto_stop_pause_ms: u32,
+    /// Idle VRAM unload timeout in minutes (Batch mode only; 0 disables).
+    pub idle_unload_minutes: u32,
+    pub whisper_live_experimental: bool,
+    pub gigaam_live_experimental: bool,
+    pub custom_model_paths: BTreeMap<String, PathBuf>,
+    pub custom_runtime_dir: Option<PathBuf>,
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self {
+            active_model: "tinyasr:en-ru-uk".to_string(),
+            transcription_mode: TranscriptionMode::Batch,
+            paste_mode: PasteMode::CtrlV,
+            language: LanguageChoice::Auto,
+            microphone: None,
+            trailing_space: false,
+            chimes_muted: false,
+            preserve_clipboard: true,
+            vad_trim_silence: true,
+            vad_auto_stop: false,
+            vad_auto_stop_pause_ms: 1500,
+            idle_unload_minutes: 5,
+            whisper_live_experimental: false,
+            gigaam_live_experimental: false,
+            custom_model_paths: BTreeMap::new(),
+            custom_runtime_dir: None,
+        }
+    }
+}
+
+impl AppConfig {
+    /// Load configuration from `path`, falling back gracefully to defaults if missing or invalid.
+    pub fn load_from_file(path: &Path) -> Self {
+        let raw = match fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Self::default(),
+            Err(err) => {
+                log::warn!("failed to read config {}: {err}; using defaults", path.display());
+                return Self::default();
+            }
+        };
+
+        match serde_json::from_str::<Self>(&raw) {
+            Ok(cfg) => cfg,
+            Err(err) => {
+                log::warn!(
+                    "corrupted config {}: {err}; falling back to defaults",
+                    path.display()
+                );
+                Self::default()
+            }
+        }
+    }
+
+    /// Persist configuration atomically via temporary file + rename.
+    pub fn save_to_file(&self, path: &Path) -> Result<()> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)
+                .with_context(|| format!("create config directory {}", parent.display()))?;
+            let _ = fs::set_permissions(parent, fs::Permissions::from_mode(0o700));
+        }
+
+        let tmp = path.with_extension("json.tmp");
+        let mut json = serde_json::to_string_pretty(self).context("serialize AppConfig")?;
+        json.push('\n');
+        fs::write(&tmp, json).with_context(|| format!("write temp config {}", tmp.display()))?;
+        fs::rename(&tmp, path)
+            .with_context(|| format!("rename {} -> {}", tmp.display(), path.display()))?;
+        Ok(())
+    }
+
+    /// Select the default active model based on availability.
+    pub fn default_active_model(whisper_turbo_available: bool) -> String {
+        if whisper_turbo_available {
+            "whisper-turbo".to_string()
+        } else {
+            "tinyasr:en-ru-uk".to_string()
+        }
+    }
+
+    /// Return whether idle VRAM auto-unload is currently active for the configured mode.
+    pub fn effective_idle_unload_minutes(&self) -> Option<u32> {
+        match self.transcription_mode {
+            TranscriptionMode::RealTime => None,
+            TranscriptionMode::Batch if self.idle_unload_minutes > 0 => {
+                Some(self.idle_unload_minutes)
+            }
+            TranscriptionMode::Batch => None,
+        }
+    }
+}
