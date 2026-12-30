@@ -1,6 +1,11 @@
 # BRT™ ArcVoice v4 — Feature Roadmap, Architecture & Handoff Specification
 
-This document is the canonical planning and handoff reference for **ArcVoice v4** on Linux (Wayland). It captures owner-approved decisions, verified technical findings, migration rules, and remaining open questions so work can resume seamlessly across sessions.
+This document is the canonical feature specification for **ArcVoice v4** on Linux (Wayland). Related documents:
+- [AGENTS.md](../AGENTS.md) — AI agent rules and constraints
+- [docs/ARCHITECTURE.md](ARCHITECTURE.md) — Rust + GTK4/Relm4 system design & dataflows
+- [docs/MODEL_SOURCE.md](MODEL_SOURCE.md) — Hugging Face links, pinned revisions, SHA-256 checksums, and OpenVINO runtime provenance
+- [docs/ROADMAP.md](ROADMAP.md) — Phased implementation plan & exit criteria
+- [docs/HANDOFF.md](HANDOFF.md) — Session handoff state, local paths, and next steps
 
 ---
 
@@ -51,7 +56,8 @@ Provide an explicit mode switch between:
    - **Per-model live support (confirmed):**
      - **Telegram TinyASR:** primary, first-class real-time streaming model (native `tinyasr_session_push` streaming + `beam=4` second pass). Always available as CPU fallback **and** explicitly selectable as a primary model in the model selector dropdown.
      - **Whisper Large-v3 Turbo:** opt-in **experimental** real-time mode (enabled via an experimental toggle; sliding-window / LocalAgreement over VAD).
-     - **All other models (`Whisper Large-v3`, `GigaAM v3 E2E`):** **no real-time mode** — Batch mode only to avoid unnecessary complexity and poor quality/latency trade-offs.
+     - **GigaAM-v3 E2E (`e2e_rnnt`):** opt-in **experimental** real-time mode (enabled via an experimental toggle; VAD-bounded sliding window — ~78 ms full inference on Intel Arc B580 easily sustains real-time updates).
+     - **Whisper Large-v3 (non-turbo):** **no real-time mode** — Batch mode only (32-layer decoder is too heavy for low-latency streaming).
 
 ---
 
@@ -61,9 +67,9 @@ Provide an explicit mode switch between:
 | Model | Target Device | Live Mode | UI Label / Role | Source & Provenance Strategy |
 | --- | --- | --- | --- | --- |
 | **Whisper Large-v3 Turbo** | Intel Arc GPU (OpenVINO) | Experimental (opt-in) | **Recommended** primary GPU model | Official Intel OpenVINO repo (`OpenVINO/whisper-large-v3-turbo-fp16-ov`, MIT) |
-| **Whisper Large-v3** (non-turbo) | Intel Arc GPU (OpenVINO) | No (Batch only) | Optional higher-accuracy / slower GPU alternative | Official Intel OpenVINO repo (`OpenVINO/whisper-large-v3-fp16-ov`, MIT) |
-| **GigaAM v3 E2E (`e2e_rnnt`)** | Intel Arc GPU (OpenVINO IR) / CPU | No (Batch only) | High-accuracy Russian ASR (with punctuation & capitalization) | **Own verified OpenVINO IR export** published on owner's Hugging Face with pinned commit & `SHA256SUMS` (derived from `ai-sage/GigaAM-v3`, MIT) — do not rely on third-party community ports |
-| **Telegram TinyASR** | CPU (Rust SIMD) | Native (first-class) | Primary selectable CPU model & **CPU fallback** | Official `TelegramMessenger/TinyASR` (Apache-2.0); **not bundled**, downloaded on demand with HF language search |
+| **Whisper Large-v3** (non-turbo) | Intel Arc GPU (OpenVINO) | No (Batch only) | Optional higher-accuracy / slower GPU alternative | Official Intel OpenVINO repo (`OpenVINO/whisper-large-v3-fp16-ov`, Apache-2.0) |
+| **GigaAM v3 E2E (`e2e_rnnt`)** | Intel Arc GPU (OpenVINO IR) / CPU | Experimental (opt-in) | High-accuracy Russian ASR (with punctuation & capitalization) | **Own verified OpenVINO IR export** published on owner's Hugging Face with pinned commit & `SHA256SUMS` (derived from `ai-sage/GigaAM-v3`, MIT) — do not rely on third-party community ports |
+| **Telegram TinyASR** | CPU (Rust SIMD) | Native (first-class) | Primary selectable CPU model & **CPU fallback** | Official `TelegramMessenger/TinyASR` (Apache-2.0); **not bundled**, each of the 38 language packs downloads independently on demand with HF language search |
 
 ### 3.2 Future Backlog Models (Post-v4)
 - **NVIDIA Parakeet TDT 0.6B v3:** strong multilingual (25 European languages + RU/EN) FastConformer-TDT model. Native Rust crate `parakeet-rs` exists (via ONNX Runtime `ort` or `burn`), and OpenVINO IR execution via core `openvino` crate + a custom Rust TDT decoder (~200–300 LOC) is also feasible. **Architecture requirement:** leave explicit room in the v4 `AsrBackend` trait and model catalog schema so Parakeet + its TDT decoder can be integrated cleanly later without architectural churn.
@@ -78,7 +84,7 @@ Checked directly against `intel/openvino-rs` (`v0.11.2`), `openvinotoolkit/openv
 
 | Model | Rust / OpenVINO Readiness | Verified Findings |
 | --- | --- | --- |
-| **Telegram TinyASR** | **Native Rust** | Direct Cargo dependency (`dkaraush/tinyasr`, `Apache-2.0`). Zero FFI, zero OpenVINO dependency. |
+| **Telegram TinyASR** | **Native Rust (vendored `third_party/tinyasr/`)** | Vendor pure-Rust `src/` + `Cargo.toml` + `LICENSE` (~764 KB, commit `c2e03f2`, API v10, `Apache-2.0`, excluding the 1.3 GB `models/` directory) until upstream publishes `0.2.0` (v10+) on crates.io. Zero FFI, zero OpenVINO dependency. |
 | **Whisper Large-v3 Turbo & Large-v3** | **Supported in Rust (`openvino-genai` crate)** | `intel/openvino-rs` `0.11.2` provides `WhisperPipeline::with_properties` (supports `CACHE_DIR`), `WhisperGenerationConfig`, `WhisperDecodedResults`, `PerfMetrics`, and `runtime-linking` (`dlopen` of `libopenvino_genai_c.so`). Official Intel `OpenVINO/whisper-large-v3-turbo-fp16-ov` and `OpenVINO/whisper-large-v3-fp16-ov` both use the exact same pipeline. **Packaging note:** the Python wheel does not ship `libopenvino_genai_c.so`; use Intel's official OpenVINO GenAI C/C++ runtime archive. |
 | **GigaAM v3 E2E (`e2e_rnnt`)** | **Supported in Rust (core `openvino` crate)** | Does **not** require `openvino-genai` — loads standard OpenVINO IR (`.xml`/`.bin`) via `openvino::Core::compile_model` on Intel Arc GPU or CPU. Architecture: `encoder` (~425 MB FP16) + `decoder` (~2 MB) + `joint` (~1.3 MB) + `tokenizer.model` (SentencePiece, 1024 tokens, 250 KB), `MIT` license. Requires ~150–250 LOC pure-Rust frontend: 64-bin HTK log-mel (`sample_rate=16000`, `n_fft=320`, `win_length=320`, `hop_length=160`, `center=false`), RNN-T greedy decode loop, and SentencePiece decoding. |
 | **Qwen3-ASR 1.7B & 0.6B** | **Not supported in `openvino-rs` (removed from v4)** | Upstream `openvinotoolkit/openvino.genai` does not expose `ASRPipeline` in its C API (`src/c/include/openvino/genai/c/` only has `llm_pipeline.h`, `vlm_pipeline.h`, `whisper_pipeline.h`, `text2speech_pipeline.h`). **Owner decision:** remove Qwen3-ASR (`1.7B` and `0.6B`) from v4 entirely due to inferior accuracy-to-size ratio compared to Whisper Large-v3 Turbo and lack of native Rust C-API support (both C++ shim and Python worker options rejected). |
@@ -183,7 +189,7 @@ All model artifacts were stored under `/home/fqu/AI-Models/speech/` and all Open
 | **Whisper Large-v3 Turbo** (`openvino-genai 0.11.2` `dlopen`) | Intel Arc B580 | `9.55s` | `0.59s` | RU `0.244s` / EN `0.155s` | `0.0216` (46× RT) / `0.0141` (71× RT) | Clean transcripts on both RU & EN |
 | **GigaAM-v3 `e2e_rnnt`** (`openvino 0.11.2` `dlopen`, cached RNN-T) | Intel Arc B580 | `6.96s` (Py) / `0.37s` (cached) | `0.34s` | RU `0.0785s` (enc `9.2 ms`) | **`0.0070` (143× RT)** | Exact PyTorch match; 78 tokens decoded in pure Rust |
 
-- **Same-process switching note:** `tinyasr` → `WhisperPipeline` → `GigaAM` (`ov::Core`) executed end-to-end in one process (`EXIT_ALL=0`). One earlier cold-compile run hit SIGSEGV right after `WhisperPipeline` cold shader compilation before `GigaAM` started; Phase 1 should stress-test repeated GPU model switching and consider reusing/managing a single OpenVINO lifecycle cleanly.
+- **Same-process switching note:** `tinyasr` → `WhisperPipeline` → `GigaAM` (`ov::Core`) executed end-to-end in one process (`EXIT_ALL=0`). One earlier cold-compile run hit SIGSEGV right after `WhisperPipeline` cold shader compilation before `GigaAM` started; as a lightweight mitigation, Phase 1 isolates/restricts cold GPU shader compilation (e.g., via a headless `--precompile` subprocess) and stress-tests repeated warm GPU switching.
 
 
 
