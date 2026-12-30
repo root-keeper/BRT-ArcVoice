@@ -1,4 +1,4 @@
-> Historical design notes. For current installation, supported snapshots, licensing, and model management, see [README.md](README.md) and [MODEL_SOURCE.md](MODEL_SOURCE.md). No local export is required. Linux is the only officially supported platform; references to Windows below are historical notes (**Experimental / Unsupported — provided as is**).
+> Historical design notes. For current installation, supported snapshots, licensing, and model management, see [README.md](../README.md) and [MODEL_SOURCE.md](MODEL_SOURCE.md). No local export is required. Linux is the only officially supported platform; references to Windows below are historical notes (**Experimental / Unsupported — provided as is**).
 
 # V3 Realisation: Migrating ArcVoice to Qwen3-ASR-1.7B (Mixed FP16 + INT8) for Intel Arc B580
 

@@ -3,14 +3,15 @@
 # Copyright (C) 2026 ByReT (FqU)
 set -euo pipefail
 
-DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 APP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 AUTOSTART_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/autostart"
 BIN_DIR="$HOME/.local/bin"
 
 mkdir -p "$APP_DIR" "$AUTOSTART_DIR" "$BIN_DIR"
-chmod +x "$DIR/launch_linux.sh" "$DIR/arc_voice_linux.py" "$DIR/arc_voice_toggle.py"
-ln -sfn "$DIR/arc_voice_toggle.py" "$BIN_DIR/arc-voice-toggle"
+chmod +x "$ROOT/scripts/launch_linux.sh" "$ROOT/src/arc_voice_linux.py" "$ROOT/src/arc_voice_toggle.py"
+ln -sfn "$ROOT/src/arc_voice_toggle.py" "$BIN_DIR/arc-voice-toggle"
 
 # Remove legacy desktop entry if present so kwin_wayland frees Ctrl+Alt+S
 if [ -f "$APP_DIR/arc-voice-toggle.desktop" ]; then
@@ -35,8 +36,8 @@ Type=Application
 Version=1.0
 Name=ArcVoice Linux
 Comment=Локальный голосовой ввод на Intel GPU
-Exec=/bin/bash "$DIR/launch_linux.sh"
-Icon=$DIR/icon_ready.png
+Exec=/bin/bash "$ROOT/scripts/launch_linux.sh"
+Icon=$ROOT/assets/icon_ready.png
 Terminal=false
 Categories=Utility;AudioVideo;
 StartupNotify=false
@@ -50,7 +51,7 @@ Version=1.0
 Name=ArcVoice: Запись / Стоп
 Comment=Переключить запись голоса ArcVoice
 Exec=/usr/bin/python3 "$BIN_DIR/arc-voice-toggle"
-Icon=$DIR/icon_ready.png
+Icon=$ROOT/assets/icon_ready.png
 Terminal=false
 NoDisplay=true
 StartupNotify=false
@@ -64,8 +65,8 @@ cat > "$AUTOSTART_DIR/arc-voice.desktop" <<EOF
 Type=Application
 Name=ArcVoice Linux
 Comment=Local GPU speech recognition
-Exec=/bin/bash "$DIR/launch_linux.sh" --minimized
-Icon=$DIR/icon_ready.png
+Exec=/bin/bash "$ROOT/scripts/launch_linux.sh" --minimized
+Icon=$ROOT/assets/icon_ready.png
 Terminal=false
 Categories=Utility;AudioVideo;
 X-KDE-autostart-after=panel

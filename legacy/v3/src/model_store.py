@@ -204,8 +204,9 @@ def cancel_transfer(event):
 
 
 def locate(key, external=""):
-    legacy = BASE / "models" / ("qwen3-asr-1.7b-int8-ov" if key == "qwen3"
-                                else "whisper-large-v3-turbo-fp16-ov")
+    legacy_root = BASE.parent if BASE.name == "src" else BASE
+    legacy = legacy_root / "models" / ("qwen3-asr-1.7b-int8-ov" if key == "qwen3"
+                                       else "whisper-large-v3-turbo-fp16-ov")
     candidates = [Path(external), managed(key), DATA / legacy.name, legacy]
     if "legacy_revision" in CATALOG[key]:
         candidates.append(DATA / (key + "-" + CATALOG[key]["legacy_revision"]))
