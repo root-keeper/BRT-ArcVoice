@@ -15,8 +15,14 @@ Use this document to resume ArcVoice v4 work in a new chat/session without losin
     - `GigaAM-v3 e2e_rnnt` (own FP16 OpenVINO IR export, `openvino 0.11.2` `dlopen`, Intel Arc B580): exact PyTorch match, warm `0.34s`, encoder `9.2 ms`, total **`78.5 ms` (143× RT)**.
     - Trimmed OpenVINO GenAI `2026.5.1.0` runtime measured at **`38 MiB` `.tar.zst` / `47 MiB` `.tar.gz`** (`144 MiB` unpacked).
   - Full documentation suite written before Phase 1 code begins (`AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/MODEL_SOURCE.md`, `docs/ROADMAP.md`, `docs/HANDOFF.md`, `docs/v4_features.md`).
+  - **Phase 1 (Rust core engine, backends & regression suite) is complete** (`docs/ROADMAP.md`):
+    - Vendored `third_party/tinyasr/` (832 KiB, API v10, Apache-2.0, zero `models/`); reclaimed 3.3 GiB git cache.
+    - Root `arc-voice` crate (`Cargo.toml`, `GPL-3.0-or-later`, release binary `6.4 MiB`) implementing `config`, `logging`, `ipc`, `audio/{capture,vad,chimes,file_decode}`, `postprocess/dictionary`, `wayland/{clipboard,uinput}`, `asr/{mod,openvino_rt,tinyasr_backend,whisper_backend,gigaam_backend}`, `store/{mod,downloader,hf_catalog}`, and headless CLI (`src/main.rs`).
+    - Self-contained `RTLD_NOW | RTLD_GLOBAL` OpenVINO preloader works with `LD_LIBRARY_PATH` unset.
+    - Offline regressions (`cargo test`): **19/19 passed** (0 warnings in `arc-voice`).
+    - Hardware regressions (`hw_regression`, `env -u LD_LIBRARY_PATH`): **7/7 passed** (including `max_abs_diff = 0.000750` HTK log-mel, exact GigaAM-v3 match on 11.29s, 1s/5s/20s/35.9s chunked/silence, TinyASR batch/live/`tinylid`, Whisper Turbo without `LD_LIBRARY_PATH`, and **6/6 round-trips / 12 GPU switches `Whisper ↔ GigaAM` + `--precompile` with zero SIGSEGV**).
 - **Not started yet:**
-  - **Phase 1** (Rust project scaffold, `third_party/tinyasr/` vendoring, `AsrBackend` implementations, audio/VAD/Wayland/downloader). Do **not** begin coding until owner says to start Phase 1.
+  - **Phase 2** (GTK4 + Relm4 `libadwaita 1.5+` GUI, `gtk4-layer-shell` HUD, `ksni` tray, `ashpd` `GlobalShortcuts`, Model Manager UI, Dictionary GUI editor).
 
 ---
 
@@ -53,7 +59,21 @@ Use this document to resume ArcVoice v4 work in a new chat/session without losin
 1. Upload `/home/fqu/AI-Models/speech/gigaam-v3-e2e-rnnt-ov/` to the owner's Hugging Face account (a HF Model Card `README.md` can be generated on request before upload), then update the repo URL + pinned commit SHA in [docs/MODEL_SOURCE.md](MODEL_SOURCE.md).
 2. *(Later, in Phase 4)* Publish the trimmed `patchelf`-patched OpenVINO GenAI `2026.5.1.0` runtime archive (~38 MiB `.tar.zst` / ~47 MiB `.tar.gz`) as a dedicated GitHub Release asset with `SHA256SUMS` and Intel license files.
 
-### Exact First Step When Starting Phase 1
-1. Copy `src/`, `Cargo.toml`, and `LICENSE` (~764 KB total, **no `models/`**) from the verified `tinyasr` commit `c2e03f2` into `third_party/tinyasr/`, then remove the 3.3 GB `tinyasr` git cache in `/home/fqu/.cache/arcvoice-v4-spike/cargo-home/git/`.
-2. Scaffold root `Cargo.toml` (`openvino = "0.11.2"`, `openvino-genai = "0.11.2"` with `runtime-linking`, `tinyasr = { path = "third_party/tinyasr" }`) and `src/asr/` (`AsrBackend` trait + `TinyAsrBackend`, `WhisperOpenVinoBackend`, `GigaAmOpenVinoBackend` with pure-Rust HTK log-mel + SentencePiece decoder).
-3. Run the Phase 1 GigaAM multi-length test (1 s / 5 s / 11 s / 20 s / >30 s VAD chunking) and GPU switching stress test (`Whisper ↔ GigaAM`, including cold-compile isolation).
+### Regression Test Commands (Snapper-safe)
+```bash
+# Offline regression suite (zero network, zero GPU)
+CARGO_HOME=/home/fqu/.cache/arcvoice-v4-spike/cargo-home \
+CARGO_TARGET_DIR=/home/fqu/.cache/arcvoice-v4-spike/v4-target \
+cargo test
+
+# Hardware & real-model regression suite (proves dlopen without LD_LIBRARY_PATH)
+env -u LD_LIBRARY_PATH \
+CARGO_HOME=/home/fqu/.cache/arcvoice-v4-spike/cargo-home \
+CARGO_TARGET_DIR=/home/fqu/.cache/arcvoice-v4-spike/v4-target \
+cargo test --release --test hw_regression -- --ignored --test-threads=1 --nocapture
+```
+
+### Exact First Step When Starting Phase 2
+1. Add `gtk4`, `relm4`, `libadwaita` (`v1_5`), `ksni`, `gtk4-layer-shell`, and `ashpd` dependencies (checking host `-dev` packages first).
+2. Implement `src/ui/` (`app.rs`, `hud.rs`, `tray.rs`, `models_dialog.rs`, `dict_dialog.rs`, `i18n.rs`) wired to the verified Phase 1 core library (`arc_voice`).
+3. Re-run both offline and hardware regression suites after Phase 2 integration.
