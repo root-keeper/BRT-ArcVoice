@@ -159,4 +159,31 @@ All core architectural and product decisions for ArcVoice v4 are now locked in. 
 5. **Phase 4 — Cross-Distro Podman Packaging & Verification:**
    - Set up headless Podman build pipelines for `.deb` (Debian 13/14, Ubuntu 24.04+), `.rpm` (Fedora), Arch `PKGBUILD`, and Ubuntu 24.04-based `AppImage` (+ `.tar.gz` fallback), plus license/notice audits and hardware acceptance tests.
 
+### 7.1 Phase 0 Verification Results (2026-12-30)
+
+Verified locally on Debian 14 x86-64, Intel Arc B580 (12 GB VRAM), Intel Core i5-10400F (AVX2), `rustc 1.99.1`, `ffmpeg 9.1`.
+All model artifacts were stored under `/home/fqu/AI-Models/speech/` and all OpenVINO runtime/cache/export/Cargo artifacts under `/home/fqu/.cache/arcvoice-v4-spike/` (nothing placed under `~/.local/` or inside the repo, to avoid Btrfs/Snapper phantom snapshots).
+
+- **Local repository archival:** v3 Python/Qt/packaging files moved to `legacy/v3/` (existing Windows files in `legacy/` untouched); committed locally on `main` (`1acec95`, no push).
+- **Standalone Rust spike binary size:** **`2.4 MiB`** (`release`, combining `tinyasr` + `openvino 0.11.2` + `openvino-genai 0.11.2` with `runtime-linking`; **note:** always use crates.io `openvino`/`openvino-genai` `0.11.2`, not the `intel/openvino-rs` git repo, because Cargo otherwise clones massive upstream submodules like `oneDNN`/`level-zero`).
+- **OpenVINO GenAI `2026.5.1.0` C++ runtime (`openvino_genai_ubuntu24_2026.5.1.0_x86_64.tar.gz`):**
+  - Official archive: `137 MiB` download / `394 MiB` extracted.
+  - **Trimmed runtime subset** (Core + GenAI C + CPU + GPU + Tokenizers + GGUF + TBB + `cache.json` + Intel licenses, dropping 149 MB NPU compiler and unused frontends): `144 MiB` uncompressed / **`47 MiB` `.tar.gz`** / **`38 MiB` `.tar.zst`**.
+  - **Critical `dlopen` finding:** Intel's `.so` files ship **without `RPATH`/`RUNPATH`**. Setting `OPENVINO_INSTALL_DIR` alone fails (`libopenvino_c.so.2651: cannot open shared object file`). Passing `LD_LIBRARY_PATH` fixes it 100%; for Phase 1/4, patch `RUNPATH=$ORIGIN` via `patchelf` when creating the GitHub Release runtime archive (and/or preload dependency libraries in order via `dlopen`).
+- **GigaAM-v3 `e2e_rnnt` OpenVINO IR FP16 export (`/home/fqu/AI-Models/speech/gigaam-v3-e2e-rnnt-ov/`, `428 MiB`, `SHA256SUMS`):**
+  - Exported from `ai-sage/GigaAM-v3@e2e_rnnt` (`torch 2.6.0+cpu` + `openvino 2026.5.1`, `compress_to_fp16=True`). Note: `modeling_gigaam.py` triggers a static `transformers` check for optional `pyannote`; skip it during export.
+  - **Exact output match with PyTorch:** `True` (character-for-character identical Russian Pushkin transcript with punctuation & capitalization).
+  - **Encoder output dtype gotcha:** `encoded_len` is **`int32_t` (`i32`)**, not `i64`.
+- **Measured Phase 0 Rust Benchmarks (`ru_sample.wav` 11.29 s, `en_sample.wav` 11.00 s):**
+
+| Engine / Model | Device | Cold Load | Warm Reload | Infer Time (11 s clip) | RTF / Speed | Notes |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| **Telegram TinyASR** (`en-ru-uk.tzf`, 37 MiB) | CPU (4t, AVX2) | `0.251s` | — | RU `0.401s` / EN `0.270s` | `0.0355` (28× RT) / `0.0246` (41× RT) | Batch RSS `56.9 MiB`; `tinylid` `0.035s` load, RU `0.939` (`179 ms`), EN `0.881` (`142 ms`) |
+| **Telegram TinyASR** (Live, 100 ms chunks) | CPU (4t, AVX2) | — | — | RU `4.784s` | `0.4237` (2.4× RT) | `commits=2`, `partials=30`, peak RSS `116.2 MiB` |
+| **Whisper Large-v3 Turbo** (`openvino-genai 0.11.2` `dlopen`) | Intel Arc B580 | `9.55s` | `0.59s` | RU `0.244s` / EN `0.155s` | `0.0216` (46× RT) / `0.0141` (71× RT) | Clean transcripts on both RU & EN |
+| **GigaAM-v3 `e2e_rnnt`** (`openvino 0.11.2` `dlopen`, cached RNN-T) | Intel Arc B580 | `6.96s` (Py) / `0.37s` (cached) | `0.34s` | RU `0.0785s` (enc `9.2 ms`) | **`0.0070` (143× RT)** | Exact PyTorch match; 78 tokens decoded in pure Rust |
+
+- **Same-process switching note:** `tinyasr` → `WhisperPipeline` → `GigaAM` (`ov::Core`) executed end-to-end in one process (`EXIT_ALL=0`). One earlier cold-compile run hit SIGSEGV right after `WhisperPipeline` cold shader compilation before `GigaAM` started; Phase 1 should stress-test repeated GPU model switching and consider reusing/managing a single OpenVINO lifecycle cleanly.
+
+
 
