@@ -4,6 +4,7 @@ __pycache__/
 *.py[cod]
 models/
 experiments/models/
+legacy/experiments/models/
 cache/
 cache_linux/
 cache_linux_*/
@@ -25,3 +26,5 @@ config_v3.json
 *.exe
 .env
 .env.*
+GEMINI.md
+/target/

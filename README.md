@@ -1,5 +1,7 @@
 # BRT ArcVoice
 
+> **v4 development in progress:** ArcVoice v4 (single Rust binary with GTK4/Relm4, native TinyASR CPU fallback, OpenVINO on-demand runtime, and GigaAM v3 E2E) is under active planning and development — see [docs/v4_features.md](docs/v4_features.md). The v3.0.0 Linux Python/Qt implementation has been archived under `legacy/v3/`.
+
 ArcVoice turns speech into text on a local Intel GPU. After KDE shortcut setup, press **Ctrl+Alt+S** to start a recording and press it again to transcribe. The result can go to the Wayland clipboard or directly into the focused application. The window and tray both support recording and model switching. Use the window for downloads and settings.
 
 The Linux implementation targets KDE Plasma 6 on Wayland with PipeWire. It was verified on Debian forky (Debian 14 development branch) with an Intel Arc B580. Recognition requires an OpenVINO GPU. There is no automatic CPU fallback.
@@ -12,7 +14,7 @@ Windows is **not** on the project roadmap. There are no plans to maintain Window
 
 **Experimental / Unsupported — provided as is.**
 
-Other Linux desktops, macOS and other GPU configurations are untested. See [Linux packaging requirements](PACKAGING.md) for runtime dependencies and acceptance tests.
+Other Linux desktops, macOS and other GPU configurations are untested. See [Linux packaging requirements](docs/PACKAGING.md) for runtime dependencies and acceptance tests.
 
 ## Install from Linux packages
 
@@ -47,16 +49,16 @@ git clone https://github.com/root-keeper/BRT-ArcVoice.git
 cd BRT-ArcVoice
 uv sync --locked
 uv run --locked python -c 'import openvino as ov; print(ov.Core().available_devices)'
-./launch_linux.sh
+./scripts/launch_linux.sh
 ```
 
 Look for `GPU` or a numbered GPU in the device list. If it is missing, check the Intel compute runtime and your access to the render node under `/dev/dri`. The app shows the device name reported by OpenVINO. VRAM reporting is best effort and depends on Linux DRM fdinfo.
 
 ### Optional KDE integration
 
-Once the application runs, review and run `bash install_linux.sh` as your desktop user. The installer writes menu and autostart entries, creates a helper symlink under `~/.local/bin`, replaces the previous ArcVoice shortcut registration and assigns Ctrl+Alt+S. It may restart the user shortcut service. Check for shortcut conflicts first. Keep the checkout in place or rerun the installer after moving it.
+Once the application runs, review and run `bash scripts/install_linux.sh` as your desktop user. The installer writes menu and autostart entries, creates a helper symlink under `~/.local/bin`, replaces the previous ArcVoice shortcut registration and assigns Ctrl+Alt+S. It may restart the user shortcut service. Check for shortcut conflicts first. Keep the checkout in place or rerun the installer after moving it.
 
-Closing the window hides it. Use **Quit** to release the pipeline and exit. Toggle login startup in the window. To diagnose a shortcut, run `python3 arc_voice_toggle.py` while the app is ready. If the app is stopped the helper starts it first. Wait until it is ready before recording.
+Closing the window hides it. Use **Quit** to release the pipeline and exit. Toggle login startup in the window. To diagnose a shortcut, run `python3 src/arc_voice_toggle.py` while the app is ready. If the app is stopped the helper starts it first. Wait until it is ready before recording.
 
 Auto-paste requires write access to `/dev/uinput`, which allows virtual keyboard input. Prefer a narrowly scoped device access policy. Without this access, use **Copy only** and paste manually. Normal paste sends Ctrl+V. Terminal mode sends Ctrl+Shift+V. Keep the intended destination focused until recognition finishes.
 
@@ -74,7 +76,7 @@ Open **Models…** to see sizes, installation state and the Hugging Face source.
 
 If a download is interrupted, drops out, or encounters an HTTP 416 / oversized / corrupted partial file, click **Download / resume** again to recover automatically. If an already-installed managed model is missing files or fails checksum verification, **Download / resume** repairs it in place while preserving unrelated user files. **Delete partial download** removes incomplete `.partial` files without manual directory cleanup. Deleting an active managed model releases the OpenVINO pipeline before unlinking files.
 
-The two Qwen builds have different weights. Select one Qwen folder at a time. The manager accepts the snapshots listed in [MODEL_SOURCE.md](MODEL_SOURCE.md). Generic Transformers, ONNX, GGUF and other OpenVINO exports are unsupported. Weights and compiled caches are excluded from the application.
+The two Qwen builds have different weights. Select one Qwen folder at a time. The manager accepts the snapshots listed in [MODEL_SOURCE.md](docs/MODEL_SOURCE.md). Generic Transformers, ONNX, GGUF and other OpenVINO exports are unsupported. Weights and compiled caches are excluded from the application.
 
 Allow several extra GiB for OpenVINO caches. Loading verifies files and the first run compiles GPU kernels. Switch models from the window or tray after processing finishes. The previous pipeline is released first. GPU driver allocations can remain resident.
 
@@ -98,16 +100,16 @@ Inference runs locally after model installation. Audio is buffered in memory. Tr
 
 The app honors `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_CACHE_HOME` and `XDG_RUNTIME_DIR`. Existing project-local `config_v3.json` is read on first use. The legacy directories `models/whisper-large-v3-turbo-fp16-ov` and `models/qwen3-asr-1.7b-int8-ov` remain discoverable in the checkout or under `$XDG_DATA_HOME/arcvoice/`. **Delete download** requires confirmation and only removes manager-owned snapshot files. Imported folders and compilation caches are preserved.
 
-- `arc_voice_linux.py` owns the Qt event loop, tray, Unix socket, worker threads and GPU pipeline. PipeWire supplies mono 16 kHz float32 samples through `pw-record`. The output path uses `wl-copy` and optionally uinput.
-- `arc_voice_toggle.py` sends the toggle command without importing Qt or OpenVINO.
-- `model_dialog.py` coordinates asynchronous import and download. `model_store.py` checks the pinned manifest in `snapshots.json`, resumes transfers with HTTP ranges and publishes verified directories by rename.
+- `src/arc_voice_linux.py` owns the Qt event loop, tray, Unix socket, worker threads and GPU pipeline. PipeWire supplies mono 16 kHz float32 samples through `pw-record`. The output path uses `wl-copy` and optionally uinput.
+- `src/arc_voice_toggle.py` sends the toggle command without importing Qt or OpenVINO.
+- `src/model_dialog.py` coordinates asynchronous import and download. `src/model_store.py` checks the pinned manifest in `src/snapshots.json`, resumes transfers with HTTP ranges and publishes verified directories by rename.
 
-Run `QT_QPA_PLATFORM=offscreen uv run --locked python -m unittest discover -v -s . -p "test_*.py"` for offline model-store and lifecycle tests (24 tests). Hardware checks require a real desktop, GPU and microphone. Verify both models, both switching controls and paste into an empty editor before relying on dictation.
+Run `QT_QPA_PLATFORM=offscreen uv run --locked python -m unittest discover -v -s tests -p "test_*.py"` for offline model-store and lifecycle tests (25 tests). Hardware checks require a real desktop, GPU and microphone. Verify both models, both switching controls and paste into an empty editor before relying on dictation.
 
 ## Licensing
 
 BRT™ ArcVoice is free software licensed under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)** — see [LICENSE](LICENSE), [NOTICE](NOTICE), and [CORRESPONDING-SOURCE.txt](CORRESPONDING-SOURCE.txt).
 
-Pre-built Linux binary packages (Debian DEB, Fedora RPM, and portable `.tar.gz`) bundle PySide6 Essentials / shiboken6 / Qt 6.12.0 (`LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only`, with certain Qt submodules under `GPL-3.0-only`). Combined Linux binary distributions are conveyed under **GNU GPL version 3 (`GPL-3.0`)**. Unused CPython `_dbm.so` (Oracle Berkeley DB 6.0.19, `AGPL-3.0`) is stripped from Linux packages. See [LICENSE_AUDIT.md](LICENSE_AUDIT.md) for the full compatibility audit and bundled third-party notices.
+Pre-built Linux binary packages (Debian DEB, Fedora RPM, and portable `.tar.gz`) bundle PySide6 Essentials / shiboken6 / Qt 6.12.0 (`LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only`, with certain Qt submodules under `GPL-3.0-only`). Combined Linux binary distributions are conveyed under **GNU GPL version 3 (`GPL-3.0`)**. Unused CPython `_dbm.so` (Oracle Berkeley DB 6.0.19, `AGPL-3.0`) is stripped from Linux packages. See [LICENSE_AUDIT.md](docs/LICENSE_AUDIT.md) for the full compatibility audit and bundled third-party notices.
 
-Third-party ASR models are **not** bundled and are **not** relicensed under GPL: Whisper Large-v3 Turbo FP16 is under MIT, and Qwen3-ASR 1.7B is under Apache-2.0. Consult [MODEL_SOURCE.md](MODEL_SOURCE.md) and the linked model cards before redistribution. The `BRT™` trademark is not granted by GPLv3 (Section 7(e)).
+Third-party ASR models are **not** bundled and are **not** relicensed under GPL: Whisper Large-v3 Turbo FP16 is under MIT, and Qwen3-ASR 1.7B is under Apache-2.0. Consult [MODEL_SOURCE.md](docs/MODEL_SOURCE.md) and the linked model cards before redistribution. The `BRT™` trademark is not granted by GPLv3 (Section 7(e)).

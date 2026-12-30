@@ -48,10 +48,18 @@ from PySide6.QtWidgets import (
 )
 
 # --- Paths & Configuration ---
+def _resolve_resource(*candidates: Path) -> Path:
+    for path in candidates:
+        if path.exists():
+            return path
+    return candidates[0]
+
+
 BASE_DIR = Path(__file__).resolve().parent
 CONFIG_PATH = store.CONFIG / "config_v3.json"
-ICON_READY_PATH = BASE_DIR / "icon_ready.png"
-ICON_REC_PATH = BASE_DIR / "icon_rec.png"
+ICON_READY_PATH = _resolve_resource(BASE_DIR / "icon_ready.png", BASE_DIR.parent / "assets" / "icon_ready.png")
+ICON_REC_PATH = _resolve_resource(BASE_DIR / "icon_rec.png", BASE_DIR.parent / "assets" / "icon_rec.png")
+LAUNCH_SCRIPT_PATH = _resolve_resource(BASE_DIR / "launch_linux.sh", BASE_DIR.parent / "scripts" / "launch_linux.sh")
 LOG_PATH = store.CACHE / "arc_voice_linux.log"
 
 RUNTIME_DIR = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
@@ -162,7 +170,12 @@ def load_settings() -> dict:
         "paths": {},
         "source": "",
     }
-    config = CONFIG_PATH if CONFIG_PATH.exists() else BASE_DIR / "config_v3.json"
+    config = CONFIG_PATH
+    if not config.exists():
+        for legacy_cfg in (BASE_DIR / "config_v3.json", BASE_DIR.parent / "config_v3.json"):
+            if legacy_cfg.exists():
+                config = legacy_cfg
+                break
     if not config.exists():
         return settings
     try:
@@ -863,7 +876,7 @@ class ArcVoiceApp(QMainWindow):
                     "Type=Application\n"
                     "Name=ArcVoice Linux\n"
                     "Comment=Local Speech-to-Text on Intel GPU\n"
-                    f'Exec=/bin/bash "{BASE_DIR / "launch_linux.sh"}" --minimized\n'
+                    f'Exec=/bin/bash "{LAUNCH_SCRIPT_PATH}" --minimized\n'
                     f"Icon={ICON_READY_PATH}\n"
                     "Terminal=false\n"
                     "Categories=Utility;AudioVideo;\n"

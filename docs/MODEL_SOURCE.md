@@ -1,6 +1,6 @@
 # Model provenance
 
-The Linux manager reads [snapshots.json](snapshots.json). Each file entry records its size in bytes and either a 64-character SHA-256 digest of the raw file or a 40-character Git blob SHA-1. The latter includes the Git header. Both Whisper and the primary Qwen3-ASR build use immutable commit SHA revisions. The manager verifies every downloaded file before installation. Local imports may omit the upstream README.
+The Linux manager reads [snapshots.json](../src/snapshots.json). Each file entry records its size in bytes and either a 64-character SHA-256 digest of the raw file or a 40-character Git blob SHA-1. The latter includes the Git header. Both Whisper and the primary Qwen3-ASR build use immutable commit SHA revisions. The manager verifies every downloaded file before installation. Local imports may omit the upstream README.
 
 ## Whisper Large-v3 Turbo FP16
 

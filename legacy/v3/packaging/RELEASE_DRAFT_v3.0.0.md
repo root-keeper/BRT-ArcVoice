@@ -47,4 +47,4 @@ Installation does not run `install_linux.sh`.
 - Network redistribution of combined binaries follows GPLv3 §6(d) (see `CORRESPONDING-SOURCE.txt` and `LICENSE_AUDIT.md` for exact versioned upstream source references).
 - No Windows builds are planned or supported.
 
-See `LICENSE_AUDIT.md`, `packaging/TEST_REPORT.md`, `packaging/HOST-REQUIREMENTS.txt`, and `ARCVOICE_RELEASE_READINESS.md`.
+See `docs/LICENSE_AUDIT.md`, `packaging/TEST_REPORT.md`, `packaging/HOST-REQUIREMENTS.txt`, and `docs/ARCVOICE_RELEASE_READINESS.md`.

@@ -26,15 +26,22 @@ VERSION = "3.0.0"
 PYTHON_VERSION = "3.14.10"
 PREFIX = Path("usr/lib/brt-arcvoice")
 APP_FILES = (
-    "arc_voice_linux.py",
-    "arc_voice_toggle.py",
-    "model_dialog.py",
-    "model_store.py",
-    "snapshots.json",
-    "icon_ready.png",
-    "icon_rec.png",
+    "src/arc_voice_linux.py",
+    "src/arc_voice_toggle.py",
+    "src/model_dialog.py",
+    "src/model_store.py",
+    "src/snapshots.json",
+    "assets/icon_ready.png",
+    "assets/icon_rec.png",
 )
-DOC_FILES = ("README.md", "PACKAGING.md", "MODEL_SOURCE.md", "LICENSE", "NOTICE", "CORRESPONDING-SOURCE.txt")
+DOC_FILES = (
+    "README.md",
+    "docs/PACKAGING.md",
+    "docs/MODEL_SOURCE.md",
+    "LICENSE",
+    "NOTICE",
+    "CORRESPONDING-SOURCE.txt",
+)
 FORBIDDEN_PARTS = {
     ".venv",
     ".git",
@@ -366,8 +373,8 @@ def main() -> None:
 
     app = STAGE / PREFIX / "app"
     app.mkdir(parents=True)
-    for name in APP_FILES:
-        copy_file(ROOT / name, app / name)
+    for rel in APP_FILES:
+        copy_file(ROOT / rel, app / Path(rel).name)
     write_text(
         app / "launch_linux.sh",
         """#!/bin/sh
@@ -401,7 +408,7 @@ exec /usr/lib/brt-arcvoice/runtime/bin/python3.14 /usr/lib/brt-arcvoice/app/arc_
         0o755,
     )
     icon = STAGE / "usr/share/icons/hicolor/48x48/apps/arc-voice.png"
-    copy_file(ROOT / "icon_ready.png", icon)
+    copy_file(ROOT / "assets/icon_ready.png", icon)
     write_text(
         STAGE / "usr/share/applications/arc-voice.desktop",
         """[Desktop Entry]
@@ -433,8 +440,8 @@ StartupNotify=false
         0o644,
     )
     doc = STAGE / "usr/share/doc/brt-arcvoice"
-    for name in DOC_FILES:
-        copy_file(ROOT / name, doc / name)
+    for rel in DOC_FILES:
+        copy_file(ROOT / rel, doc / Path(rel).name)
     copy_file(PACKAGING / "HOST-REQUIREMENTS.txt", doc / "HOST-REQUIREMENTS.txt")
 
     for cache in runtime.rglob("__pycache__"):
@@ -453,9 +460,10 @@ StartupNotify=false
 
     env = os.environ.copy()
     env["LD_LIBRARY_PATH"] = str(runtime / "lib")
+    env["PYTHONPATH"] = str(ROOT / "src") + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     env.setdefault("QT_QPA_PLATFORM", "offscreen")
     run(
-        [str(runtime / "bin/python3.14"), "-m", "unittest", "discover", "-v", "-s", str(ROOT), "-p", "test_*.py"],
+        [str(runtime / "bin/python3.14"), "-m", "unittest", "discover", "-v", "-s", str(ROOT / "tests"), "-p", "test_*.py"],
         cwd=ROOT,
         env=env,
     )

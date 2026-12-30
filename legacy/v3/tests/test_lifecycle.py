@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 ByReT (FqU)
 import os
+import sys
 import tempfile
 import threading
 import time
@@ -10,9 +11,14 @@ from unittest.mock import MagicMock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+SRC_DIR = Path(__file__).resolve().parent.parent / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 import arc_voice_linux as app_mod
+import arc_voice_toggle
 import model_dialog
 import model_store as store
 
@@ -166,3 +172,9 @@ class LifecycleTests(unittest.TestCase):
             win.paste_mode = "ctrl_shift_v"
             win._paste_text("hello")
             win.kbd.send_paste.assert_called_with(with_shift=True)
+
+    def test_resource_paths_resolved_in_repo_layout(self):
+        self.assertTrue(app_mod.ICON_READY_PATH.is_file())
+        self.assertTrue(app_mod.ICON_REC_PATH.is_file())
+        self.assertTrue(app_mod.LAUNCH_SCRIPT_PATH.is_file())
+        self.assertTrue(arc_voice_toggle._launch_script().is_file())
