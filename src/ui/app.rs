@@ -74,6 +74,7 @@ pub enum AppMsg {
     SetVadAutoStop(bool),
     SetVadPauseMs(u32),
     SetIdleUnloadMin(u32),
+    SettingsWriteFailed,
     SetKeepTinyAsrPreloaded(bool),
     SetWhisperLiveExp(bool),
     SetGigaAmLiveExp(bool),
@@ -175,6 +176,7 @@ pub struct ArcVoiceApp {
     active_model_langs: Vec<String>,
     portal_status: Option<PortalShortcutStatus>,
     uinput_warning: bool,
+    pending_save: Rc<RefCell<Option<gtk4::glib::SourceId>>>,
     pending_model_switch: Option<gtk4::glib::SourceId>,
     history_items: Vec<TranscriptEntry>,
     history_dirty: bool,
@@ -395,17 +397,46 @@ impl ArcVoiceApp {
         self.widgets.btn_configure_portal.set_sensitive(enabled);
     }
 
-    fn save_and_push_cfg(&self) {
+    fn cancel_pending_save(&self) -> bool {
+        if let Some(id) = self.pending_save.take() {
+            id.remove();
+            true
+        } else {
+            false
+        }
+    }
+
+    fn persist_config(&self) {
+        self.cancel_pending_save();
         if let Err(err) = self.cfg.save_to_file(&self.xdg.config_file()) {
             log::warn!("Failed to save settings: {}", crate::logging::failure(&err));
             self.toast(self.strings.err_settings_save);
         }
-        if let Ok(guard) = self.controller.lock() {
-            if let Some(ctrl) = guard.as_ref() {
-                ctrl.send(ControllerCommand::UpdateConfig(self.cfg.clone()));
-            }
-        }
+    }
+
+    fn save_and_push_cfg(&self) {
+        self.persist_config();
+        self.send_cmd(ControllerCommand::UpdateConfig(self.cfg.clone()));
         self.sync_tray();
+    }
+
+    // Apply each step immediately. Publish one snapshot after the last step
+    // across both spin rows. Any intervening full save supersedes the timer.
+    fn apply_spin_change(&self, sender: &ComponentSender<Self>) {
+        self.send_cmd(ControllerCommand::UpdateConfig(self.cfg.clone()));
+        self.cancel_pending_save();
+        let pending = self.pending_save.clone();
+        let tx = sender.input_sender().clone();
+        let cfg = self.cfg.clone();
+        let path = self.xdg.config_file();
+        let id = gtk4::glib::timeout_add_local_once(Duration::from_millis(300), move || {
+            pending.take();
+            if let Err(error) = cfg.save_to_file(&path) {
+                log::warn!("Failed to save settings: {}", crate::logging::failure(&error));
+                let _ = tx.send(AppMsg::SettingsWriteFailed);
+            }
+        });
+        self.pending_save.replace(Some(id));
     }
 
     fn send_cmd(&self, cmd: ControllerCommand) {
@@ -783,6 +814,9 @@ impl ArcVoiceApp {
     }
 
     fn shutdown_all(&mut self) {
+        if self.pending_save.borrow().is_some() {
+            self.persist_config();
+        }
         self.hud.hide();
         self.manager.shutdown();
         self.portal.shutdown();
@@ -1579,6 +1613,7 @@ impl Component for ArcVoiceApp {
             active_model_langs: Vec::new(),
             portal_status: None,
             uinput_warning: false,
+            pending_save: Rc::default(),
             pending_model_switch: None,
             history_items: Vec::new(),
             history_dirty: false,
@@ -1672,9 +1707,7 @@ impl Component for ArcVoiceApp {
                         | EngineState::Standby { model_id, .. } => {
                             if self.cfg.active_model != *model_id {
                                 self.cfg.active_model = model_id.clone();
-                                if let Err(error) = self.cfg.save_to_file(&self.xdg.config_file()) {
-                                    log::warn!("Failed to persist activated model: {}", crate::logging::failure(&error));
-                                }
+                                self.persist_config();
                             }
                             if self.fallback_banner.take().is_some() {
                                 self.refresh_banner();
@@ -1994,12 +2027,13 @@ impl Component for ArcVoiceApp {
             }
             AppMsg::SetVadPauseMs(v) => {
                 self.cfg.vad_auto_stop_pause_ms = v;
-                self.save_and_push_cfg();
+                self.apply_spin_change(&sender);
             }
             AppMsg::SetIdleUnloadMin(v) => {
                 self.cfg.idle_unload_minutes = v;
-                self.save_and_push_cfg();
+                self.apply_spin_change(&sender);
             }
+            AppMsg::SettingsWriteFailed => self.toast(self.strings.err_settings_save),
             AppMsg::SetKeepTinyAsrPreloaded(v) => {
                 self.cfg.keep_tinyasr_preloaded = v;
                 self.save_and_push_cfg();
