@@ -37,7 +37,7 @@ This document tracks all upstream repositories, pinned revisions, licenses, down
 - **Upstream base:** [openai/whisper-large-v3](https://huggingface.co/openai/whisper-large-v3)
 - **License:** `Apache-2.0` (per Hugging Face model card)
 - **Engine:** `openvino-genai` Rust crate (`WhisperPipeline::with_properties`, identical code path to Turbo)
-- **Notes:** 32 decoder layers vs. 4 in Turbo — slower and larger, intended as an optional higher-accuracy batch model. The snapshot in `src/store/mod.rs` uses SHA-256 and Git blob IDs. Full-model hardware acceptance remains open.
+- **Notes:** 32 decoder layers vs. 4 in Turbo — slower and larger, intended as an optional higher-accuracy batch model. The snapshot in `src/store/mod.rs` uses SHA-256 and Git blob IDs. The 4.1 development build verified all 19 files and transcribed Russian and English on Arc B580. Live and packaged acceptance remain separate checks.
 
 ---
 
@@ -98,7 +98,7 @@ The original single-item export uses a scalar additive zero in the fourth input 
 
 ## 6. On-Demand OpenVINO GenAI C/C++ Runtime
 
-ArcVoice 4.1 first requests the compact Zstandard asset from the v4.0.0 release. Only HTTP 404, 410, 429, 500, 502, 503 or 504 on that request permit switching to the official Intel gzip archive. Authentication, certificate, range, integrity, local I/O, cancellation and layout failures stop the transaction. Retry resumes the matching partial file. The installer reserves the remaining transfer size, expanded payload and 16 MiB for overhead. It publishes a single verified folder under the selected model storage's `runtime/` subdirectory or the XDG runtime store. A valid imported runtime has priority. On 2026-12-31 both Intel and compact Zstandard HTTP lengths matched the local files. Local SHA-256 values were independently recomputed for all three archives. Both the Intel and compact Zstandard files passed extraction, API loading and GPU enumeration. The compact archive listed 54 members with 151,102,119 payload bytes. The GUI installation gate and new inference benchmarks are outstanding. The performance figures below are historical v4.0 results.
+ArcVoice 4.1 first requests the compact Zstandard asset from the v4.0.0 release. Only HTTP 404, 410, 429, 500, 502, 503 or 504 on that request permit switching to the official Intel gzip archive. Authentication, certificate, range, integrity, local I/O, cancellation and layout failures stop the transaction. Retry resumes the matching partial file. The installer reserves the remaining transfer size, expanded payload and 16 MiB for overhead. It publishes a single verified folder under the selected model storage's `runtime/` subdirectory or the XDG runtime store. A valid imported runtime has priority. On 2026-12-31 both Intel and compact Zstandard HTTP lengths matched the local files. Local SHA-256 values were independently recomputed for all three archives. Both the Intel and compact Zstandard files passed extraction, API loading and GPU enumeration. The compact archive listed 54 members with 151,102,119 payload bytes. The development GUI installed and activated the compact runtime on Arc B580. Repeat with the packaged application for acceptance. The performance figures below are historical v4.0 results.
 
 - **Official Intel archive (verified 2026-12-30):**
   - URL: `https://storage.openvinotoolkit.org/repositories/openvino_genai/packages/2026.5.1/linux/openvino_genai_ubuntu24_2026.5.1.0_x86_64.tar.gz`

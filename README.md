@@ -60,6 +60,8 @@ For pinned revisions, SHA-256 digests, and upstream model repositories, see [doc
 
 ## Installation
 
+Version 4.1.0 is in development. The table below describes the published 4.0.0 pre-release.
+
 Download the package for your system from [GitHub Releases](https://github.com/root-keeper/BRT-ArcVoice/releases).
 
 | Distribution / Format | File | Size | Install / Run |
@@ -100,9 +102,10 @@ cargo build --release
 
 1. **Launch ArcVoice** from your application menu or by running `arc-voice`.
 2. **Download a model** in **Models**:
-   - **CPU:** Search the TinyASR catalog and download a language pack (such as `en-ru-uk`).
-   - **Intel Arc / Xe GPU:** Install the **OpenVINO GPU Runtime** first — click **Download** to fetch the official ~137 MiB Intel archive automatically, or extract one of the smaller trimmed runtime archives from the release page (`33.4 MiB` `.tar.zst` or `45.7 MiB` `.tar.gz`) and select it via **Select Local Folder…** (or `ARCVOICE_RUNTIME_DIR`). Then download **Whisper Large-v3 Turbo**, **Whisper Large-v3**, or **GigaAM-v3 E2E**.
-   - Before downloading, you can optionally choose a custom **Models storage folder** at the top of the dialog.
+   - Choose a storage folder before downloading if you need to keep large files on another drive. New runtime downloads also use that folder.
+   - **CPU** — Download the recommended `en-ru-uk` pack or search the TinyASR catalog. You can also import a local TinyASR folder.
+   - **Intel Arc / Xe GPU** — Click **Download** under **OpenVINO GPU Runtime** or choose a local runtime folder. ArcVoice verifies the compact 33.4 MiB download. If the server reports it unavailable, the installer can use the official 136.2 MiB Intel archive. Then download or import Whisper Large-v3 Turbo, Whisper Large-v3 or GigaAM-v3 E2E.
+   - You can close **Models** during a transfer. Reopen it to check progress or cancel. The first usable model activates automatically. Resetting an imported folder leaves its files untouched.
 3. **Set up a global shortcut:**
    - **Wayland portal:** Where supported by your desktop, configure shortcuts directly in **Settings** through the system global shortcuts portal.
    - **KDE Plasma 6:** Click **Register KDE Shortcut (Ctrl+Alt+S)** in **Settings**, or bind `arc-voice-toggle` in *System Settings → Keyboard → Shortcuts*.
@@ -131,12 +134,19 @@ Automatic text pasting (`Ctrl+V` / `Ctrl+Shift+V`) sends keystrokes via `/dev/ui
 arc-voice                         # Open GUI (or raise existing window)
 arc-voice --minimized             # Start minimized to the system tray
 arc-voice --toggle                # Start/stop dictation (same as arc-voice-toggle)
-arc-voice --start | --stop | --cancel | --show | --status | --quit
+arc-voice --start
+arc-voice --stop
+arc-voice --cancel
+arc-voice --show
+arc-voice --status
+arc-voice --quit
 arc-voice --list-mics             # List PipeWire microphones
 arc-voice --search-tinyasr fr     # Search TinyASR language packs
 arc-voice --transcribe whisper-turbo audio.wav --lang auto
 arc-voice --transcribe tinyasr:en-ru-uk audio.mp3 --live
 ```
+
+In 4.1, `--transcribe` uses installed models and folders selected in the GUI. To use different files for one run, pass absolute paths with `--model-dir` and `--runtime-dir`. An invalid explicit path reports an error.
 
 </details>
 
