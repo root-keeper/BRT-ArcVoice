@@ -2,7 +2,7 @@
 
 **Development resumed · 2026-12-31 · Stage 2 IN PROGRESS · Release blocked**
 
-`0e2901d` AUD-016 now resolves shared VAD from individual pack overrides and limits model language selection to supported choices. vad-path-red.log reproduced the missing reload and vad-path-green.log passed 17 targeted tests. The owner moved Parakeet to v4.2.0. The last full suite predates this targeted change. Offline suite `capture-suite.log` passed 104 tests with 25 ignored. Next step — Fix the live locale switch reproduced in loc9.log and repeat search and state checks in both languages.
+`d83483f` The English to Russian to English GUI round trip included headers, tabs, no-model banner and localized cross-language search. A private StatusNotifierWatcher verified the real tray menu, chime switch and GigaAM active, standby and reloaded states. Offline suite `locale-suite.log` passed 106 tests with 25 ignored. Next step — Reproduce dollar capture expansion in literal replacements and verify the GTK dictionary preview.
 
 [Resume instructions](HANDOFF.md) · [Current defect and feature register](v4.1_features.md#section-h--410-execution-record) · [Original release gates](v4.1_features.md#section-g-sequential-v410-stabilization-plan--mandatory-release-gates)
 
