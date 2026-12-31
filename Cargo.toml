@@ -54,3 +54,7 @@ tempfile = "3"
 [dev-dependencies]
 hound = "3.5"
 tiny_http = "0.12"
+
+# Keep quantized CPU inference usable in interactive debug builds and fixture tests.
+[profile.dev.package.tinyasr]
+opt-level = 3

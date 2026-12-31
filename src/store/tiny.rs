@@ -179,7 +179,7 @@ pub fn install(
             let mut magic = [0; 4];
             fs::File::open(tmp.path())?.read_exact(&mut magic)?;
             ensure!(
-                matches!(&magic, b"TZF1" | b"TZF2" | b"TZF3"),
+                matches!(magic, [b'T', b'Z', b'F', b'1'..=b'7']),
                 "invalid TinyASR model header"
             );
             let mut proof = tempfile::NamedTempFile::new_in(&stage)?;

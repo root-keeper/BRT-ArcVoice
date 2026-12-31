@@ -326,7 +326,7 @@ fn tiny_install_is_resumable_verified_and_deletes_only_unchanged_owned_packs() {
         gz.write_all(data).unwrap();
         gz.finish().unwrap()
     };
-    let data=gzip(b"TZF3test");
+    let data=gzip(b"TZF7test");
     let mut pack=recommended();
     assert_eq!(pack.pack_id,"en-ru-uk");
     assert_eq!(pack.size_bytes,33_400_935);
@@ -360,7 +360,7 @@ fn tiny_install_is_resumable_verified_and_deletes_only_unchanged_owned_packs() {
     install(&dir,&pack,&shared,&flag,|p|progress.push(p.bytes_done)).unwrap();
     assert!(progress.is_sorted());
     let path=dir.join("en-ru-uk.tzf");
-    assert_eq!(fs::read(&path).unwrap(),b"TZF3test");
+    assert_eq!(fs::read(&path).unwrap(),b"TZF7test");
     assert!(owned(&dir,"en-ru-uk"));
     assert!(!stage.exists());
     let external=tmp.path().join("external");
@@ -369,7 +369,7 @@ fn tiny_install_is_resumable_verified_and_deletes_only_unchanged_owned_packs() {
     assert!(remove(&external,"en-ru-uk").is_err());
     fs::write(&path,b"modified").unwrap();
     assert!(remove(&dir,"en-ru-uk").is_err());
-    fs::write(&path,b"TZF3test").unwrap();
+    fs::write(&path,b"TZF7test").unwrap();
     remove(&dir,"en-ru-uk").unwrap();
     assert!(!path.exists());
     assert!(dir.join("silero_vad.onnx").is_file());
