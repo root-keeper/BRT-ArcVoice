@@ -4,6 +4,7 @@
 //! GigaAM-v3 E2E (`e2e_rnnt`) backend via core `openvino 0.11.2` (`runtime-linking`) with
 //! pure-Rust 64-bin HTK log-mel frontend, cached greedy RNN-T decoding, and SentencePiece decoder.
 
+use super::gigaam_ir;
 use super::live_window::{LiveWindowConfig, SlidingWindowStream};
 use super::openvino_rt::{OpenVinoRuntimePaths, ensure_runtime_loaded};
 use super::{
@@ -172,7 +173,10 @@ impl SpmVocab {
 
             if field_num == 1 && wire_type == 2 {
                 let len = read_varint(bytes, &mut pos)? as usize;
-                anyhow::ensure!(pos + len <= bytes.len(), "truncated SentencePiece submessage");
+                anyhow::ensure!(
+                    pos + len <= bytes.len(),
+                    "truncated SentencePiece submessage"
+                );
                 let sub = &bytes[pos..pos + len];
                 pos += len;
                 pieces.push(parse_sentence_piece(sub)?);
@@ -288,7 +292,10 @@ fn skip_field(bytes: &[u8], pos: &mut usize, wire_type: u64) -> Result<()> {
         }
         2 => {
             let len = read_varint(bytes, pos)? as usize;
-            anyhow::ensure!(*pos + len <= bytes.len(), "truncated length-delimited field");
+            anyhow::ensure!(
+                *pos + len <= bytes.len(),
+                "truncated length-delimited field"
+            );
             *pos += len;
         }
         5 => {
@@ -303,10 +310,12 @@ fn skip_field(bytes: &[u8], pos: &mut usize, wire_type: u64) -> Result<()> {
 /// GigaAM-v3 `e2e_rnnt` OpenVINO backend running on Intel Arc GPU.
 pub struct GigaAmOpenVinoBackend {
     enc: openvino::CompiledModel,
+    masked: bool,
     dec: openvino::CompiledModel,
     jnt: openvino::CompiledModel,
     vocab: SpmVocab,
     vad: Option<Arc<SileroVad>>,
+    _cache: super::gpu_cache::Lease,
 }
 
 impl GigaAmOpenVinoBackend {
@@ -318,8 +327,7 @@ impl GigaAmOpenVinoBackend {
         runtime_paths: &OpenVinoRuntimePaths,
     ) -> Result<Self> {
         ensure_runtime_loaded(runtime_paths)?;
-        fs::create_dir_all(cache_dir)
-            .with_context(|| format!("create gigaam cache dir {}", cache_dir.display()))?;
+        let cache = super::gpu_cache::Lease::acquire(cache_dir, &ModelKind::GigaAmV3E2eRnnt)?;
 
         let vocab = SpmVocab::from_file(&model_dir.join("tokenizer.model"))?;
         let mut core = openvino::Core::new().context("openvino::Core::new")?;
@@ -330,12 +338,14 @@ impl GigaAmOpenVinoBackend {
         )
         .context("set GPU CACHE_DIR")?;
 
-        let enc_m = core
-            .read_model_from_file(
-                &model_dir.join("v3_e2e_rnnt_encoder.xml").to_string_lossy(),
-                &model_dir.join("v3_e2e_rnnt_encoder.bin").to_string_lossy(),
-            )
-            .context("read gigaam encoder")?;
+        core.set_property(
+            &openvino::DeviceType::GPU,
+            &openvino::RwPropertyKey::CacheMode,
+            "OPTIMIZE_SIZE",
+        )
+        .context("set GPU cache mode")?;
+        let (enc_m, masked) =
+            gigaam_ir::encoder(&mut core, model_dir).context("read GigaAM encoder")?;
         let dec_m = core
             .read_model_from_file(
                 &model_dir.join("v3_e2e_rnnt_decoder.xml").to_string_lossy(),
@@ -360,7 +370,9 @@ impl GigaAmOpenVinoBackend {
             .context("compile gigaam joint on GPU")?;
 
         Ok(Self {
+            _cache: cache,
             enc,
+            masked,
             dec,
             jnt,
             vocab,
@@ -374,11 +386,32 @@ impl GigaAmOpenVinoBackend {
         }
 
         let (feats, t_frames) = extract_log_mel_htk(pcm_16k);
+        let width = if self.masked {
+            anyhow::ensure!(
+                t_frames <= gigaam_ir::MAX_FRAMES,
+                "GigaAM input exceeds 25 seconds"
+            );
+            if t_frames <= 1280 {
+                1280
+            } else {
+                gigaam_ir::MAX_FRAMES
+            }
+        } else {
+            t_frames
+        };
         let mut feat_tensor = openvino::Tensor::new(
             openvino::ElementType::F32,
-            &openvino::Shape::new(&[1, N_MELS as i64, t_frames as i64])?,
+            &openvino::Shape::new(&[1, N_MELS as i64, width as i64])?,
         )?;
-        feat_tensor.get_data_mut::<f32>()?.copy_from_slice(&feats);
+        // Preserve the time stride of each mel bin in the expanded [1,64,T] tensor.
+        let input = feat_tensor.get_data_mut::<f32>()?;
+        for (src, dst) in feats
+            .chunks_exact(t_frames)
+            .zip(input.chunks_exact_mut(width))
+        {
+            dst[..t_frames].copy_from_slice(src);
+            dst[t_frames..].fill(0.0);
+        }
 
         let mut len_tensor =
             openvino::Tensor::new(openvino::ElementType::I64, &openvino::Shape::new(&[1])?)?;
@@ -392,9 +425,13 @@ impl GigaAmOpenVinoBackend {
         let enc_out_t = enc_req.get_output_tensor_by_index(0)?;
         let enc_len_t = enc_req.get_output_tensor_by_index(1)?;
         let enc_shape: Vec<i64> = enc_out_t.get_shape()?.get_dimensions().to_vec();
+        anyhow::ensure!(
+            enc_shape.len() == 3 && enc_shape[0] == 1 && enc_shape[1] == 768 && enc_shape[2] > 0,
+            "unexpected GigaAM encoder output"
+        );
         let d_model = enc_shape[1] as usize;
         let t_dim = enc_shape[2] as usize;
-        let enc_out = enc_out_t.get_data::<f32>()?.to_vec();
+        let enc_out = enc_out_t.get_data::<f32>()?;
         // Critical Phase 0 finding: GigaAM-v3 IR outputs `encoded_len` as `i32` (not `i64`).
         let enc_len = (enc_len_t.get_data::<i32>()?[0].max(0) as usize).min(t_dim);
 
@@ -444,9 +481,12 @@ impl GigaAmOpenVinoBackend {
                     dec_req.infer().context("gigaam decoder infer")?;
 
                     let g_out = dec_req.get_output_tensor_by_index(0)?;
-                    g_tr.get_data_mut::<f32>()?.copy_from_slice(g_out.get_data::<f32>()?);
-                    h_new.copy_from_slice(dec_req.get_output_tensor_by_index(1)?.get_data::<f32>()?);
-                    c_new.copy_from_slice(dec_req.get_output_tensor_by_index(2)?.get_data::<f32>()?);
+                    g_tr.get_data_mut::<f32>()?
+                        .copy_from_slice(g_out.get_data::<f32>()?);
+                    h_new
+                        .copy_from_slice(dec_req.get_output_tensor_by_index(1)?.get_data::<f32>()?);
+                    c_new
+                        .copy_from_slice(dec_req.get_output_tensor_by_index(2)?.get_data::<f32>()?);
                     dec_dirty = false;
                 }
 
@@ -494,7 +534,11 @@ impl GigaAmOpenVinoBackend {
                 ranges.push((start, pcm_16k.len()));
                 break;
             }
-            let end = energy_min_split(pcm_16k, start + min_win, (start + max_win).min(pcm_16k.len()));
+            let end = energy_min_split(
+                pcm_16k,
+                start + min_win,
+                (start + max_win).min(pcm_16k.len()),
+            );
             ranges.push((start, end));
             start = end;
         }

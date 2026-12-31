@@ -222,7 +222,7 @@ pub fn partial_dir(root: &Path, manifest: &SnapshotManifest) -> PathBuf {
 
 /// Managed writes require an absolute, unlinked directory chain. Imported
 /// folders are read-only and use separate resolution rules.
-fn managed_folder(path: &Path) -> Result<()> {
+pub(crate) fn managed_folder(path: &Path) -> Result<()> {
     use std::os::unix::fs::DirBuilderExt;
     anyhow::ensure!(path.is_absolute(), "managed storage must be absolute");
     let mut cursor = PathBuf::new();

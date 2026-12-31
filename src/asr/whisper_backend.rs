@@ -13,7 +13,6 @@ use crate::audio::SAMPLE_RATE;
 use crate::audio::vad::SileroVad;
 use crate::config::LanguageChoice;
 use anyhow::{Context, Result};
-use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
@@ -30,6 +29,7 @@ pub struct WhisperOpenVinoBackend {
     kind: ModelKind,
     pipe: openvino_genai::WhisperPipeline,
     vad: Option<Arc<SileroVad>>,
+    _cache: super::gpu_cache::Lease,
 }
 
 impl WhisperOpenVinoBackend {
@@ -49,8 +49,7 @@ impl WhisperOpenVinoBackend {
             kind
         );
         ensure_runtime_loaded(runtime_paths)?;
-        fs::create_dir_all(cache_dir)
-            .with_context(|| format!("create whisper cache dir {}", cache_dir.display()))?;
+        let cache = super::gpu_cache::Lease::acquire(cache_dir, &kind)?;
 
         let model_str = model_dir.to_string_lossy();
         let cache_str = cache_dir.to_string_lossy();
@@ -62,6 +61,7 @@ impl WhisperOpenVinoBackend {
         .with_context(|| format!("load WhisperPipeline from {}", model_dir.display()))?;
 
         Ok(Self {
+            _cache: cache,
             kind,
             pipe,
             vad: None,

@@ -3,8 +3,8 @@
 //! Opt-in tests for local audio fixtures, without audio capture or desktop interaction.
 
 use arc_voice::asr::{
-    AsrBackend, ModelKind, StreamEvent, TranscribeRequest, openvino_rt::resolve_runtime_layout,
-    whisper_backend::WhisperOpenVinoBackend,
+    AsrBackend, ModelKind, StreamEvent, TranscribeRequest, gigaam_backend::GigaAmOpenVinoBackend,
+    openvino_rt::resolve_runtime_layout, whisper_backend::WhisperOpenVinoBackend,
 };
 use arc_voice::audio::{file_decode::decode_audio_file, vad::SileroVad};
 use arc_voice::config::LanguageChoice;
@@ -95,4 +95,54 @@ fn whisper_silence_and_quiet_speech() {
             );
         }
     }
+}
+
+#[test]
+#[ignore = "requires Intel Arc, a trusted runtime and the reference Russian clip"]
+fn gigaam_cold_stream_and_cache() {
+    let root = asset("TEST_ASR_CACHE");
+    let temp = tempfile::tempdir_in(root).unwrap();
+    let cache = temp.path().join("gigaam-v3");
+    let pcm = decode_audio_file(&asset("TEST_ASR_RU")).unwrap();
+    let rt = resolve_runtime_layout(&asset("TEST_ASR_RUNTIME")).unwrap();
+    let start = Instant::now();
+    let mut model =
+        GigaAmOpenVinoBackend::load(&asset("TEST_GIGA_MODEL"), &cache, None, &rt).unwrap();
+    println!("Load {:?}", start.elapsed());
+    let req = TranscribeRequest::default();
+    let (cold, cold_rtf) = live(&mut model, &pcm, &req);
+    let (warm, warm_rtf) = live(&mut model, &pcm, &req);
+    assert_eq!(cold, warm);
+    let reference = "Ничьих не требуя похвал, Счастлив уж я надеждой сладкой, Что дева с трепетом любви Посмотрит, может быть, украдкой На песни грешные мои. У лукоморья дуб зелёный.";
+    assert_eq!(cold.to_lowercase(), reference.to_lowercase());
+    assert_eq!(model.transcribe_batch(&pcm, &req).unwrap().text, reference);
+    let peak = cache.read_dir().unwrap().count();
+    println!("Temporary compiler files and graphs while loaded: {peak}");
+    assert!(peak < 64, "per-window recompilation detected");
+    for length in [16000, 80000] {
+        assert!(
+            !model
+                .transcribe_batch(&pcm[..length], &req)
+                .unwrap()
+                .text
+                .is_empty()
+        );
+    }
+    let long = [pcm.as_slice(), &[0.0; 16000], pcm.as_slice()].concat();
+    let repeated = model.transcribe_batch(&long, &req).unwrap().text;
+    assert_eq!(repeated.matches("похвал").count(), 2, "{repeated}");
+    drop(model);
+    let files: Vec<_> = cache
+        .read_dir()
+        .unwrap()
+        .map(|e| e.unwrap().metadata().unwrap().len())
+        .collect();
+    println!("{} files, {} bytes", files.len(), files.iter().sum::<u64>());
+    assert!(cold_rtf < 0.9 && warm_rtf < 0.9);
+    assert!(files.len() <= 20, "too many persistent cache files");
+    let start = Instant::now();
+    let mut model =
+        GigaAmOpenVinoBackend::load(&asset("TEST_GIGA_MODEL"), &cache, None, &rt).unwrap();
+    println!("Reload after pruning {:?}", start.elapsed());
+    assert_eq!(model.transcribe_batch(&pcm, &req).unwrap().text, reference);
 }

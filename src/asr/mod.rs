@@ -4,6 +4,8 @@
 //! Unified ASR backend abstraction designed for future expansion (including Parakeet TDT 0.6B v3).
 
 pub mod gigaam_backend;
+mod gigaam_ir;
+pub mod gpu_cache;
 pub mod gpu_worker;
 pub mod live_window;
 pub mod openvino_rt;
