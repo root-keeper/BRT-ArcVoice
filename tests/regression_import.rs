@@ -112,3 +112,53 @@ fn import_errors_identify_files_layers_and_relative_paths() {
         Err(ImportError::Missing("openvino_tokenizer.bin".into()))
     );
 }
+
+#[test]
+fn badges_follow_engine_state_and_path_updates_preserve_other_settings() {
+    use arc_voice::controller::EngineState;
+    use arc_voice::ui::models_dialog::{Badge, Folder};
+    let mut cfg = AppConfig {
+        microphone: Some("other device".into()),
+        ui_language: Some("ru".into()),
+        ..Default::default()
+    };
+    let dir = tempdir().unwrap();
+    let folder = Folder::Model("gigaam-v3".into());
+    folder.apply(&mut cfg, Some(dir.path().to_owned()));
+    assert_eq!(cfg.custom_model_paths["gigaam-v3"], dir.path());
+    folder.apply(&mut cfg, None);
+    assert_eq!(cfg.ui_language.as_deref(), Some("ru"));
+    assert_eq!(cfg.microphone.as_deref(), Some("other device"));
+    assert!(cfg.custom_model_paths.is_empty());
+    assert_eq!(
+        Badge::for_model(&cfg.active_model, &EngineState::NoModel, true),
+        Badge::Installed
+    );
+    let id = "gigaam-v3".to_string();
+    assert_eq!(
+        Badge::for_model(&id, &EngineState::NoModel, false),
+        Badge::NeedsRuntime
+    );
+    assert_eq!(
+        Badge::for_model(
+            &id,
+            &EngineState::Standby {
+                model_id: id.clone(),
+                device: "Intel GPU".into()
+            },
+            true
+        ),
+        Badge::Standby
+    );
+    assert_eq!(
+        Badge::for_model(
+            &id,
+            &EngineState::Ready {
+                model_id: id.clone(),
+                device: "Intel GPU".into()
+            },
+            true
+        ),
+        Badge::Active
+    );
+}

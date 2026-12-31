@@ -20,7 +20,7 @@ use crate::postprocess::dictionary::Dictionary;
 use crate::ui::dict_dialog::show_dict_dialog;
 use crate::ui::hud::{HudOverlay, format_elapsed, is_layer_shell_supported};
 use crate::ui::i18n::{Strings, UiLang};
-use crate::ui::models_dialog::{ModelsDialogEvent, show_models_dialog};
+use crate::ui::models_dialog::{ModelsDialogEvent, ModelsManager};
 use crate::ui::tray::{TrayAction, TrayController, TraySnapshot};
 use crate::wayland::clipboard::copy_text;
 use crate::wayland::shortcuts::{
@@ -124,6 +124,7 @@ pub struct ArcVoiceApp {
     strings: &'static Strings,
     engine_state: EngineState,
     inventory: ModelInventory,
+    manager: Rc<ModelsManager>,
     model_ids: Rc<RefCell<Vec<String>>>,
     mic_names: Rc<RefCell<Vec<Option<String>>>>,
     active_model_langs: Vec<String>,
@@ -699,6 +700,7 @@ impl ArcVoiceApp {
 
     fn shutdown_all(&mut self) {
         self.hud.hide();
+        self.manager.shutdown();
         self.portal.shutdown();
         self.tray.shutdown();
         if let Some(mut ipc) = self._ipc.take() {
@@ -1478,7 +1480,12 @@ impl Component for ArcVoiceApp {
         };
 
         let search_model_state = Rc::new(RefCell::new((cfg.active_model.clone(), Vec::<String>::new())));
+        let tx = tx_ui.clone();
+        let manager = ModelsManager::new(xdg.clone(), move |event| {
+            let _ = tx.send(AppMsg::ModelsDialog(event));
+        });
         let mut model = Self {
+            manager,
             xdg,
             cfg,
             dict,
@@ -1628,6 +1635,7 @@ impl Component for ArcVoiceApp {
             AppMsg::ControllerEv(ev) => match ev {
                 ControllerEvent::InventoryUpdated(inventory) => {
                     self.inventory = inventory;
+                    self.manager.sync(&self.cfg, &self.inventory, &self.engine_state);
                     self.refresh_model_combo();
                     self.sync_tray();
                 }
@@ -1643,6 +1651,7 @@ impl Component for ArcVoiceApp {
                             }
                             if self.fallback_banner.take().is_some() {
                                 self.widgets.banner.set_revealed(false);
+                                self.widgets.banner.set_title("");
                             }
                             self.refresh_model_combo();
                             self.refresh_language_ui(&sender);
@@ -1653,6 +1662,7 @@ impl Component for ArcVoiceApp {
                         _ => {}
                     }
                     self.engine_state = next;
+                    self.manager.sync(&self.cfg, &self.inventory, &self.engine_state);
                     self.update_state_widgets(root.is_visible());
                     self.maybe_print_smoke();
                 }
@@ -1770,16 +1780,8 @@ impl Component for ArcVoiceApp {
             AppMsg::CancelRecord => self.send_cmd(ControllerCommand::Cancel),
             AppMsg::RefreshMics => self.refresh_mic_combo(),
             AppMsg::OpenModels => {
-                let tx = sender.input_sender().clone();
-                show_models_dialog(
-                    root,
-                    self.lang,
-                    self.xdg.clone(),
-                    self.cfg.clone(),
-                    move |ev| {
-                        let _ = tx.send(AppMsg::ModelsDialog(ev));
-                    },
-                );
+                self.manager.sync(&self.cfg, &self.inventory, &self.engine_state);
+                self.manager.open(root, self.lang);
             }
             AppMsg::OpenDictionary => {
                 let tx = sender.input_sender().clone();
@@ -2018,10 +2020,10 @@ impl Component for ArcVoiceApp {
                 }
             }
             AppMsg::ModelsDialog(ev) => match ev {
-                ModelsDialogEvent::ConfigChanged(next_cfg) => {
-                    self.cfg = next_cfg;
+                ModelsDialogEvent::FolderChanged(folder, path) => {
+                    folder.apply(&mut self.cfg, path);
                     self.save_and_push_cfg();
-                    self.refresh_model_combo();
+                    self.manager.sync(&self.cfg, &self.inventory, &self.engine_state);
                 }
                 ModelsDialogEvent::SelectModel(id) => {
                     self.cfg.active_model = id.clone();

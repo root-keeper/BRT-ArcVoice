@@ -11,6 +11,7 @@ pub mod hf_catalog;
 mod http;
 pub mod runtime;
 pub mod tiny;
+pub mod transfers;
 
 use anyhow::{Context, Result};
 use downloader::{DownloadProgress, download_file_resumable};
