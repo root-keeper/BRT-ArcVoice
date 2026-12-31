@@ -2,7 +2,7 @@
 
 **Development resumed · 2026-12-31 · Stage 1 IN PROGRESS · Release blocked**
 
-`9d46d87` Isolated Wayland smoke, IPC and the GUI runtime download passed. GPU import reproduced the remaining NoModel deadlock. Offline suite `smoke-ipc-separated.log` passed 70 tests with 19 ignored. Next step — Repair activation after refresh and reset, then check the GigaAM transcript and restart.
+`d3a2797` Clean GUI runtime setup, GigaAM import, real file transcription and repeat after restart passed on Intel GPU in gpu2.log. Offline suite `refresh-suite.log` passed 71 tests with 19 ignored. Next step — Validate imports and v3 migration in AUD-004, share CLI resolution and complete Model Manager state handling.
 
 [Resume instructions](HANDOFF.md) · [Current defect and feature register](v4.1_features.md#section-h--410-execution-record) · [Original release gates](v4.1_features.md#section-g-sequential-v410-stabilization-plan--mandatory-release-gates)
 
