@@ -417,3 +417,88 @@ fn recommended_catalog_survives_offline_and_conflicting_duplicates() {
     incomplete.sha256_oid=None;
     assert_eq!(installable_catalog(vec![untrusted,incomplete,row.clone()]),vec![row]);
 }
+
+fn staged_fixture(root: &std::path::Path) -> SnapshotManifest {
+    let manifest = SnapshotManifest {
+        key: "fixture".into(),
+        repo: "mock/repo".into(),
+        revision: "v1".into(),
+        base_url_override: Some("http://127.0.0.1:1".into()),
+        files: ["a.bin", "b.bin"]
+            .into_iter()
+            .map(|name| FileSpec::new(name, 3, sha256_hex(b"abc")))
+            .collect(),
+    };
+    let stage = partial_dir(root, &manifest);
+    fs::create_dir_all(&stage).unwrap();
+    for spec in &manifest.files {
+        fs::write(stage.join(&spec.name), b"abc").unwrap();
+    }
+    manifest
+}
+
+#[test]
+fn staged_marker_cannot_modify_an_unrelated_hard_link() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let manifest = staged_fixture(root);
+    let sibling = root.join("private");
+    fs::write(&sibling, b"preserve").unwrap();
+    fs::hard_link(&sibling, partial_dir(root, &manifest).join(".arcvoice")).unwrap();
+    let result = download_or_repair_snapshot(root, &manifest, &AtomicBool::new(false), |_| {});
+    assert_eq!(fs::read(sibling).unwrap(), b"preserve");
+    assert!(result.is_err());
+    assert!(!managed_dir(root, &manifest).exists());
+}
+
+#[test]
+fn cancellation_prevents_publication_even_if_all_downloads_are_cached() {
+    let dir = tempdir().unwrap();
+    let manifest = staged_fixture(dir.path());
+    let result = download_or_repair_snapshot(dir.path(), &manifest, &AtomicBool::new(true), |_| {});
+    assert!(result.is_err());
+    assert!(partial_dir(dir.path(), &manifest).join("a.bin").is_file());
+    assert!(!managed_dir(dir.path(), &manifest).exists());
+}
+
+#[test]
+fn deletion_validates_the_entire_snapshot_before_removing_any_file() {
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let manifest = staged_fixture(root);
+    let dest =
+        download_or_repair_snapshot(root, &manifest, &AtomicBool::new(false), |_| {}).unwrap();
+    fs::write(dest.join("b.bin"), b"new").unwrap();
+    assert!(remove_managed(root, &manifest).is_err());
+    assert_eq!(fs::read(dest.join("b.bin")).unwrap(), b"new");
+    assert!(dest.join("a.bin").is_file() && is_owned(root, &manifest));
+    fs::remove_file(dest.join("b.bin")).unwrap();
+    symlink(dest.join("a.bin"), dest.join("b.bin")).unwrap();
+    assert!(remove_managed(root, &manifest).is_err());
+    assert!(dest.join("a.bin").is_file());
+}
+
+#[test]
+fn managed_snapshot_rejects_foreign_stage_entries_and_links() {
+    for case in 0..3 {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+        let manifest = staged_fixture(root);
+        let stage = partial_dir(root, &manifest);
+        let sibling = root.join("neighbor");
+        match case {
+            0 => fs::write(stage.join("extra"), b"external").unwrap(),
+            1 => fs::hard_link(stage.join("b.bin"), &sibling).unwrap(),
+            _ => {
+                fs::rename(&stage, &sibling).unwrap();
+                symlink(&sibling, &stage).unwrap();
+            }
+        }
+        assert!(
+            download_or_repair_snapshot(root, &manifest, &AtomicBool::new(false), |_| {}).is_err(),
+            "case {case}"
+        );
+        assert!(!managed_dir(root, &manifest).exists());
+        assert_eq!(fs::read(stage.join("b.bin")).unwrap(), b"abc");
+    }
+}

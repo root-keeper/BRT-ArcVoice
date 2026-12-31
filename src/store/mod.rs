@@ -14,11 +14,11 @@ pub mod tiny;
 pub mod transfers;
 
 use anyhow::{Context, Result};
-use downloader::{DownloadProgress, download_file_resumable};
+mod snapshot;
+pub use snapshot::{download_or_repair_snapshot, is_owned, remove_cancellable, remove_managed, remove_partial};
 use flate2::read::GzDecoder;
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
-use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
 use std::os::fd::AsRawFd;
@@ -119,10 +119,33 @@ pub fn ensure_inside_dir(base: &Path, target: &Path) -> Result<()> {
 
 /// Verify a regular file's byte length and SHA-256 (64-hex) or Git-blob SHA-1 (40-hex) digest.
 pub fn verify_file(path: &Path, expected_size: u64, expected_digest: &str) -> Result<()> {
+    verify_cancellable(path, expected_size, expected_digest, &AtomicBool::new(false))
+}
+
+fn check_cancel(cancel: &AtomicBool) -> Result<()> {
+    anyhow::ensure!(
+        !cancel.load(std::sync::atomic::Ordering::Acquire),
+        "installation cancelled"
+    );
+    Ok(())
+}
+
+fn verify_cancellable(
+    path: &Path,
+    expected_size: u64,
+    expected_digest: &str,
+    cancel: &AtomicBool,
+) -> Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    check_cancel(cancel)?;
     let meta = path
         .symlink_metadata()
         .with_context(|| format!("stat {}", path.display()))?;
-    anyhow::ensure!(meta.file_type().is_file(), "not a regular file: {}", path.display());
+    anyhow::ensure!(
+        meta.file_type().is_file(),
+        "not a regular file: {}",
+        path.display()
+    );
     anyhow::ensure!(
         meta.len() == expected_size,
         "size mismatch for {}: {} != {}",
@@ -131,12 +154,17 @@ pub fn verify_file(path: &Path, expected_size: u64, expected_digest: &str) -> Re
         expected_size
     );
 
-    let mut file = File::open(path).with_context(|| format!("open {}", path.display()))?;
+    let mut file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .with_context(|| format!("open {}", path.display()))?;
     let mut buf = vec![0u8; HASH_BUF_SIZE];
 
     let actual = if expected_digest.len() == 64 {
         let mut hasher = Sha256::new();
         loop {
+            check_cancel(cancel)?;
             let n = file.read(&mut buf)?;
             if n == 0 {
                 break;
@@ -148,6 +176,7 @@ pub fn verify_file(path: &Path, expected_size: u64, expected_digest: &str) -> Re
         let mut hasher = Sha1::new();
         hasher.update(format!("blob {expected_size}\0").as_bytes());
         loop {
+            check_cancel(cancel)?;
             let n = file.read(&mut buf)?;
             if n == 0 {
                 break;
@@ -255,209 +284,7 @@ impl Drop for OpLock {
     }
 }
 
-/// Return whether the managed snapshot directory carries a matching `.arcvoice` ownership marker.
-pub fn is_owned(root: &Path, manifest: &SnapshotManifest) -> bool {
-    let dest = managed_dir(root, manifest);
-    if ensure_inside_dir(root, &dest).is_err() || !dest.is_dir() {
-        return false;
-    }
-    let marker = dest.join(MARKER_NAME);
-    if ensure_inside_dir(&dest, &marker).is_err() {
-        return false;
-    }
-    fs::read_to_string(marker)
-        .map(|s| s.trim() == manifest.revision)
-        .unwrap_or(false)
-}
-
-fn write_marker(dir: &Path, revision: &str) -> Result<()> {
-    let marker = dir.join(MARKER_NAME);
-    ensure_inside_dir(dir, &marker)?;
-    fs::write(&marker, revision).with_context(|| format!("write marker {}", marker.display()))?;
-    Ok(())
-}
-
-/// Download, resume, verify, repair (preserving unrelated files), and atomically publish a model snapshot.
-pub fn download_or_repair_snapshot<F>(
-    root: &Path,
-    manifest: &SnapshotManifest,
-    cancel: &AtomicBool,
-    mut on_progress: F,
-) -> Result<PathBuf>
-where
-    F: FnMut(DownloadProgress),
-{
-    for spec in &manifest.files {
-        validate_member_name(&spec.name)?;
-    }
-
-    let _lock = OpLock::acquire(root, manifest)?;
-    let dest = managed_dir(root, manifest);
-    let stage = partial_dir(root, manifest);
-    ensure_inside_dir(root, &dest)?;
-    ensure_inside_dir(root, &stage)?;
-
-    let mut repair_mode = false;
-    let mut intact = HashSet::<String>::new();
-
-    if dest.exists() {
-        if !dest.is_dir() {
-            anyhow::bail!("destination is not a directory: {}", dest.display());
-        }
-        if fs::read_dir(&dest)?.next().is_none() {
-            fs::remove_dir(&dest)?;
-        } else if is_owned(root, manifest) {
-            if verify_snapshot(manifest, &dest).is_ok() {
-                return Ok(dest);
-            }
-            repair_mode = true;
-            for spec in &manifest.files {
-                let candidate = dest.join(&spec.name);
-                if verify_file(&candidate, spec.size, &spec.digest).is_ok() {
-                    intact.insert(spec.name.clone());
-                }
-            }
-        } else {
-            anyhow::bail!("unmanaged directory already exists at {}", dest.display());
-        }
-    }
-
-    fs::create_dir_all(&stage)?;
-    ensure_inside_dir(root, &stage)?;
-
-    let total_bytes = manifest.total_bytes().max(1);
-    let mut done_bytes = 0u64;
-    let mut staged = Vec::<String>::new();
-
-    for spec in &manifest.files {
-        if intact.contains(&spec.name) {
-            let stale_partial = stage.join(&spec.name);
-            if stale_partial.is_file() && !stale_partial.is_symlink() {
-                let _ = fs::remove_file(stale_partial);
-            }
-            done_bytes += spec.size;
-            continue;
-        }
-
-        let target = stage.join(&spec.name);
-        ensure_inside_dir(&stage, &target)?;
-
-        let mut verified = false;
-        if target.is_file() && target.metadata()?.len() == spec.size {
-            if verify_file(&target, spec.size, &spec.digest).is_ok() {
-                verified = true;
-            } else {
-                let _ = fs::remove_file(&target);
-            }
-        }
-
-        if !verified {
-            let url = manifest.file_url(&spec.name);
-            let mut retried_corrupt = false;
-            loop {
-                let base_done = done_bytes;
-                download_file_resumable(&url, &target, spec.size, cancel, |p| {
-                    on_progress(DownloadProgress {
-                        bytes_done: base_done + p.bytes_done,
-                        total_bytes,
-                        speed_mib_s: p.speed_mib_s,
-                    });
-                })?;
-
-                match verify_file(&target, spec.size, &spec.digest) {
-                    Ok(()) => break,
-                    Err(err) => {
-                        let _ = fs::remove_file(&target);
-                        if !retried_corrupt {
-                            retried_corrupt = true;
-                            continue;
-                        }
-                        return Err(err);
-                    }
-                }
-            }
-        }
-
-        staged.push(spec.name.clone());
-        done_bytes += spec.size;
-    }
-
-    if repair_mode {
-        for name in staged {
-            let src = stage.join(&name);
-            let dst = dest.join(&name);
-            ensure_inside_dir(&dest, &dst)?;
-            fs::rename(&src, &dst)?;
-        }
-        write_marker(&dest, &manifest.revision)?;
-        if fs::read_dir(&stage)?.next().is_none() {
-            let _ = fs::remove_dir(&stage);
-        }
-        return Ok(dest);
-    }
-
-    write_marker(&stage, &manifest.revision)?;
-    fs::rename(&stage, &dest)?;
-    Ok(dest)
-}
-
-/// Remove only manifest-owned files and the `.arcvoice` marker from a managed model directory.
-pub fn remove_managed(root: &Path, manifest: &SnapshotManifest) -> Result<()> {
-    let _lock = OpLock::acquire(root, manifest)?;
-    let dest = managed_dir(root, manifest);
-    if !is_owned(root, manifest) {
-        anyhow::bail!("refusing to remove unmanaged directory: {}", dest.display());
-    }
-    for spec in &manifest.files {
-        validate_member_name(&spec.name)?;
-        let p = dest.join(&spec.name);
-        if p.exists() {
-            ensure_inside_dir(&dest, &p)?;
-            fs::remove_file(&p)?;
-        }
-    }
-    let marker = dest.join(MARKER_NAME);
-    if marker.exists() {
-        ensure_inside_dir(&dest, &marker)?;
-        fs::remove_file(&marker)?;
-    }
-    if fs::read_dir(&dest)?.next().is_none() {
-        let _ = fs::remove_dir(&dest);
-    }
-    Ok(())
-}
-
-/// Remove incomplete `.partial` transfer directory entries for `manifest`.
-pub fn remove_partial(root: &Path, manifest: &SnapshotManifest) -> Result<()> {
-    if !root.exists() {
-        return Ok(());
-    }
-    let _lock = OpLock::acquire(root, manifest)?;
-    let stage = partial_dir(root, manifest);
-    if !stage.exists() {
-        return Ok(());
-    }
-    ensure_inside_dir(root, &stage)?;
-    for spec in &manifest.files {
-        validate_member_name(&spec.name)?;
-        let p = stage.join(&spec.name);
-        if p.exists() {
-            ensure_inside_dir(&stage, &p)?;
-            fs::remove_file(&p)?;
-        }
-    }
-    let marker = stage.join(MARKER_NAME);
-    if marker.exists() {
-        ensure_inside_dir(&stage, &marker)?;
-        fs::remove_file(&marker)?;
-    }
-    if fs::read_dir(&stage)?.next().is_none() {
-        let _ = fs::remove_dir(&stage);
-    }
-    Ok(())
-}
-
-/// Decompress a `.gz` file to `dst` atomically via `.tmp`.
+/// Decompress a `.gz` file to `dst` using a unique sibling file.
 pub fn decompress_gzip(src: &Path, dst: &Path) -> Result<()> {
     let parent = dst.parent().context("missing output folder")?;
     let (tmp, _) = expand_gzip(src, parent, &AtomicBool::new(false))?;

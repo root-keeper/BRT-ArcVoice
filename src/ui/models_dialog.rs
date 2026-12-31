@@ -493,7 +493,7 @@ impl ModelsManager {
             return;
         };
         let p = snap.progress;
-        let f = (p.bytes_done as f64 / p.total_bytes.max(1) as f64).clamp(0.0, 1.0);
+        let f = (p.bytes_done as f64 / p.total_bytes.max(1) as f64).clamp(0.0, 0.99);
         v.progress.set_fraction(f);
         let speed = if p.speed_mib_s > 0.0 {
             format!(" · {:.1} MiB/s", p.speed_mib_s)
@@ -757,11 +757,11 @@ impl ModelsManager {
             self.connect(&del, move |m| {
                 let dir = base.clone();
                 let spec = manifest.clone();
-                m.start(spec.key.clone(), move |_, _| {
+                m.start(spec.key.clone(), move |cancel, _| {
                     if partial {
                         store::remove_partial(&dir, &spec)
                     } else {
-                        store::remove_managed(&dir, &spec)
+                        store::remove_cancellable(&dir, &spec, cancel)
                     }
                 });
             });
