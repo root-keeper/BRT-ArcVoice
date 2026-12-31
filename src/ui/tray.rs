@@ -31,7 +31,7 @@ pub enum TrayAction {
 pub struct TraySnapshot {
     pub lang: UiLang,
     pub recording: bool,
-    pub busy: bool,
+    pub can_record: bool,
     pub status_text: String,
     pub active_model: String,
     pub installed_models: Vec<(String, String)>,
@@ -44,7 +44,7 @@ impl Default for TraySnapshot {
         Self {
             lang: UiLang::En,
             recording: false,
-            busy: false,
+            can_record: false,
             status_text: "Idle".to_string(),
             active_model: "tinyasr:en-ru-uk".to_string(),
             installed_models: Vec::new(),
@@ -196,7 +196,7 @@ impl ksni::Tray for ArcVoiceTray {
             MenuItem::Separator,
             StandardItem {
                 label: toggle_label.to_string(),
-                enabled: !self.snapshot.busy || self.snapshot.recording,
+                enabled: self.snapshot.can_record || self.snapshot.recording,
                 activate: Box::new(|this: &mut Self, _| {
                     (this.on_action)(TrayAction::Toggle);
                 }),

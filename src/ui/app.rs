@@ -63,6 +63,7 @@ pub enum AppMsg {
     CommitModelSwitch(String),
     SetMode(TranscriptionMode),
     SetLanguage(LanguageChoice),
+    SearchLanguage,
     SetPasteMode(PasteMode),
     SetMicrophone(Option<String>),
     SetTrailingSpace(bool),
@@ -109,11 +110,41 @@ struct AppWidgets {
     lang_list: gtk4::ListBox,
     combo_paste: adw::ComboRow,
     combo_mic: adw::ComboRow,
+    sw_mute: adw::SwitchRow,
     sw_whisper_live: adw::SwitchRow,
     sw_gigaam_live: adw::SwitchRow,
     history_list: gtk4::ListBox,
     portal_row: adw::ActionRow,
     btn_configure_portal: gtk4::Button,
+    translate_extra: Box<dyn Fn(&Strings)>,
+}
+
+fn relabel_combo(row: &adw::ComboRow, choices: &[&str]) {
+    let index = row.selected();
+    row.set_model(Some(&gtk4::StringList::new(choices)));
+    row.set_selected(index);
+}
+
+impl AppWidgets {
+    fn translate(&self, s: &Strings) {
+        (self.translate_extra)(s);
+        self.btn_cancel.set_label(s.btn_cancel);
+        self.combo_model.set_title(s.lbl_model);
+        self.combo_mode.set_title(s.lbl_mode);
+        self.lang_row.set_title(s.lbl_language);
+        self.lang_search.set_placeholder_text(Some(s.ph_search_language));
+        self.combo_paste.set_title(s.lbl_paste_mode);
+        self.combo_mic.set_title(s.lbl_microphone);
+        self.sw_mute.set_title(s.lbl_mute_chimes);
+        self.sw_whisper_live.set_title(s.lbl_whisper_live_exp);
+        self.sw_gigaam_live.set_title(s.lbl_gigaam_live_exp);
+        self.portal_row.set_title(s.lbl_portal_shortcuts);
+        self.btn_configure_portal.set_label(s.btn_configure_portal);
+        relabel_combo(&self.combo_mode, &[s.lbl_mode_batch, s.lbl_mode_realtime]);
+        relabel_combo(&self.combo_paste, &[
+            s.lbl_paste_ctrl_v, s.lbl_paste_ctrl_shift_v, s.lbl_paste_copy_only,
+        ]);
+    }
 }
 
 pub struct ArcVoiceApp {
@@ -128,12 +159,13 @@ pub struct ArcVoiceApp {
     model_ids: Rc<RefCell<Vec<String>>>,
     mic_names: Rc<RefCell<Vec<Option<String>>>>,
     active_model_langs: Vec<String>,
-    search_model_state: Rc<RefCell<(String, Vec<String>)>>,
+    portal_status: Option<PortalShortcutStatus>,
+    uinput_warning: bool,
     pending_model_switch: Option<gtk4::glib::SourceId>,
     history_items: Vec<TranscriptEntry>,
     history_dirty: bool,
     last_partial: String,
-    fallback_banner: Option<String>,
+    fallback_banner: Option<FallbackNotice>,
     smoke_gui: bool,
     smoke_printed: bool,
     suppress_signals: Rc<RefCell<bool>>,
@@ -318,8 +350,33 @@ fn show_checkbox_warning_dialog<F>(
 
 impl ArcVoiceApp {
     fn toast(&self, msg: &str) {
-        let toast = adw::Toast::builder().title(msg).timeout(3).build();
+        let toast = adw::Toast::builder().use_markup(false).title(msg).timeout(3).build();
         self.widgets.toast_overlay.add_toast(toast);
+    }
+
+    fn refresh_banner(&self) {
+        let title = match &self.fallback_banner {
+            Some(notice) => format_fallback_notice(notice, self.strings),
+            None if self.uinput_warning => self.strings.lbl_banner_uinput_missing.to_owned(),
+            None => String::new(),
+        };
+        self.widgets.banner.set_title(&title);
+        self.widgets.banner.set_revealed(!title.is_empty());
+    }
+
+    fn refresh_portal(&self) {
+        let (subtitle, enabled, detail) = match &self.portal_status {
+            Some(PortalShortcutStatus::Active { toggle_trigger, .. }) => (
+                toggle_trigger.as_deref().unwrap_or(self.strings.lbl_status_active), true, None
+            ),
+            Some(PortalShortcutStatus::Unavailable(reason)) => (
+                self.strings.lbl_portal_unavailable, false, Some(reason.as_str())
+            ),
+            None => (self.strings.lbl_status_loading, false, None),
+        };
+        self.widgets.portal_row.set_subtitle(subtitle);
+        self.widgets.portal_row.set_tooltip_text(detail);
+        self.widgets.btn_configure_portal.set_sensitive(enabled);
     }
 
     fn save_and_push_cfg(&self) {
@@ -355,7 +412,7 @@ impl ArcVoiceApp {
         let snapshot = TraySnapshot {
             lang: self.lang,
             recording: self.engine_state.is_recording(),
-            busy: self.engine_state.is_busy(),
+            can_record: matches!(self.engine_state, EngineState::Ready { .. } | EngineState::Standby { .. }),
             status_text: format_status_text(&self.engine_state, self.strings),
             active_model: self.cfg.active_model.clone(),
             installed_models: self.installed_models_list(),
@@ -393,10 +450,6 @@ impl ArcVoiceApp {
     }
 
     fn refresh_language_ui(&self, sender: &ComponentSender<Self>) {
-        *self.search_model_state.borrow_mut() = (
-            self.cfg.active_model.clone(),
-            self.active_model_langs.clone(),
-        );
         let kind = ModelKind::from_id(&self.cfg.active_model).unwrap_or(ModelKind::TinyAsr {
             pack_id: "en-ru-uk".to_string(),
         });
@@ -413,7 +466,7 @@ impl ArcVoiceApp {
             let only = spec.entries.first().cloned().unwrap_or_else(|| option_from_code("ru"));
             format!("{} ({})", display_title(&only), only.code)
         } else {
-            match &self.cfg.language {
+            match &crate::languages::effective_language(&kind, &self.active_model_langs, &self.cfg.language) {
                 LanguageChoice::Auto if spec.allow_auto => self.strings.lbl_lang_auto.to_string(),
                 choice => {
                     let code = choice.as_iso_code().unwrap_or("en");
@@ -430,7 +483,7 @@ impl ArcVoiceApp {
 
         self.widgets.lang_button.set_label(&current_label);
         self.widgets.lang_button.set_sensitive(!spec.locked_single);
-        self.widgets.lang_row.set_subtitle(if spec.locked_single {
+        self.widgets.lang_row.set_subtitle(if kind == ModelKind::GigaAmV3E2eRnnt {
             self.strings.lbl_lang_gigaam_only
         } else {
             ""
@@ -601,6 +654,7 @@ impl ArcVoiceApp {
                 entry.timestamp, entry.model_id, entry.duration_sec
             );
             let row = adw::ActionRow::builder()
+                .use_markup(false)
                 .title(&entry.text)
                 .subtitle(&subtitle)
                 .title_lines(2)
@@ -756,12 +810,8 @@ impl Component for ArcVoiceApp {
             .build();
         header.set_title_widget(Some(&switcher));
 
-        let btn_models = gtk4::Button::builder()
-            .label(strings.btn_models)
-            .build();
-        let btn_dict = gtk4::Button::builder()
-            .label(strings.btn_dictionary)
-            .build();
+        let btn_models = gtk4::Button::new();
+        let btn_dict = gtk4::Button::new();
         header.pack_start(&btn_models);
         header.pack_end(&btn_dict);
 
@@ -838,7 +888,6 @@ impl Component for ArcVoiceApp {
             .sensitive(false)
             .build();
         let btn_cancel = gtk4::Button::builder()
-            .label(strings.btn_cancel)
             .css_classes(["pill"])
             .sensitive(false)
             .build();
@@ -852,21 +901,16 @@ impl Component for ArcVoiceApp {
         dict_page.add(&hero_group);
 
         // Controls group
-        let controls_group = adw::PreferencesGroup::builder()
-            .title(strings.grp_controls)
-            .build();
-        let combo_model = adw::ComboRow::builder().title(strings.lbl_model).build();
+        let controls_group = adw::PreferencesGroup::new();
+        let combo_model = adw::ComboRow::new();
         let combo_mode = adw::ComboRow::builder()
-            .title(strings.lbl_mode)
             .model(&gtk4::StringList::new(&[
                 strings.lbl_mode_batch,
                 strings.lbl_mode_realtime,
             ]))
             .selected(u32::from(cfg.transcription_mode == TranscriptionMode::RealTime))
             .build();
-        let lang_row = adw::ActionRow::builder()
-            .title(strings.lbl_language)
-            .build();
+        let lang_row = adw::ActionRow::new();
         let lang_popover_box = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Vertical)
             .spacing(6)
@@ -876,9 +920,7 @@ impl Component for ArcVoiceApp {
             .margin_end(8)
             .width_request(330)
             .build();
-        let lang_search = gtk4::SearchEntry::builder()
-            .placeholder_text(strings.ph_search_language)
-            .build();
+        let lang_search = gtk4::SearchEntry::new();
         let lang_list = gtk4::ListBox::builder()
             .selection_mode(gtk4::SelectionMode::None)
             .css_classes(["boxed-list"])
@@ -902,7 +944,6 @@ impl Component for ArcVoiceApp {
             .build();
         lang_row.add_suffix(&lang_button);
         let combo_paste = adw::ComboRow::builder()
-            .title(strings.lbl_paste_mode)
             .model(&gtk4::StringList::new(&[
                 strings.lbl_paste_ctrl_v,
                 strings.lbl_paste_ctrl_shift_v,
@@ -914,16 +955,13 @@ impl Component for ArcVoiceApp {
                 PasteMode::CopyOnly => 2,
             })
             .build();
-        let combo_mic = adw::ComboRow::builder()
-            .title(strings.lbl_microphone)
-            .build();
+        let combo_mic = adw::ComboRow::new();
         attach_combo_tooltip_factory(&combo_model);
         attach_combo_tooltip_factory(&combo_mode);
         attach_combo_tooltip_factory(&combo_paste);
         attach_combo_tooltip_factory(&combo_mic);
         let btn_refresh_mics = gtk4::Button::builder()
             .icon_name("view-refresh-symbolic")
-            .tooltip_text(strings.btn_refresh_mics)
             .valign(gtk4::Align::Center)
             .css_classes(["flat"])
             .build();
@@ -937,15 +975,11 @@ impl Component for ArcVoiceApp {
         dict_page.add(&controls_group);
 
         // File transcription (Drag-and-Drop + FileDialog)
-        let file_group = adw::PreferencesGroup::builder()
-            .title(strings.grp_file_transcribe)
-            .build();
+        let file_group = adw::PreferencesGroup::new();
         let file_row = adw::ActionRow::builder()
-            .title(strings.lbl_drop_hint)
             .title_lines(2)
             .build();
         let btn_pick_file = gtk4::Button::builder()
-            .label(strings.btn_transcribe_file)
             .valign(gtk4::Align::Center)
             .build();
         file_row.add_suffix(&btn_pick_file);
@@ -953,11 +987,8 @@ impl Component for ArcVoiceApp {
         dict_page.add(&file_group);
 
         // Recent transcript history
-        let hist_group = adw::PreferencesGroup::builder()
-            .title(strings.grp_history)
-            .build();
+        let hist_group = adw::PreferencesGroup::new();
         let btn_clear_hist = gtk4::Button::builder()
-            .label(strings.btn_clear)
             .css_classes(["flat"])
             .build();
         hist_group.set_header_suffix(Some(&btn_clear_hist));
@@ -968,7 +999,7 @@ impl Component for ArcVoiceApp {
         hist_group.add(&history_list);
         dict_page.add(&hist_group);
 
-        stack.add_titled_with_icon(
+        let dict_tab = stack.add_titled_with_icon(
             &dict_page,
             Some("dictation"),
             strings.tab_dictation,
@@ -978,24 +1009,17 @@ impl Component for ArcVoiceApp {
         // --- Settings Page ---
         let settings_page = adw::PreferencesPage::new();
 
-        let behav_group = adw::PreferencesGroup::builder()
-            .title(strings.grp_behavior)
-            .build();
+        let behav_group = adw::PreferencesGroup::new();
         let sw_trailing = adw::SwitchRow::builder()
-            .title(strings.lbl_trailing_space)
             .active(cfg.trailing_space)
             .build();
         let sw_clipboard = adw::SwitchRow::builder()
-            .title(strings.lbl_preserve_clipboard)
             .active(cfg.preserve_clipboard)
             .build();
         let sw_mute = adw::SwitchRow::builder()
-            .title(strings.lbl_mute_chimes)
             .active(cfg.chimes_muted)
             .build();
         let combo_ui_lang = adw::ComboRow::builder()
-            .title(strings.lbl_ui_language)
-            .subtitle(strings.lbl_ui_lang_restart_hint)
             .model(&gtk4::StringList::new(&[
                 strings.lbl_ui_lang_system,
                 "English",
@@ -1013,45 +1037,31 @@ impl Component for ArcVoiceApp {
         behav_group.add(&combo_ui_lang);
         settings_page.add(&behav_group);
 
-        let vad_group = adw::PreferencesGroup::builder()
-            .title(strings.grp_vad)
-            .build();
+        let vad_group = adw::PreferencesGroup::new();
         let sw_vad_trim = adw::SwitchRow::builder()
-            .title(strings.lbl_vad_trim)
             .active(cfg.vad_trim_silence)
             .build();
         let sw_vad_stop = adw::SwitchRow::builder()
-            .title(strings.lbl_vad_auto_stop)
             .active(cfg.vad_auto_stop)
             .build();
         let spin_pause = adw::SpinRow::with_range(1.0, 30.0, 0.5);
         spin_pause.set_digits(1);
-        spin_pause.set_title(strings.lbl_vad_pause_sec);
-        spin_pause.set_subtitle(strings.lbl_vad_pause_sub);
         spin_pause.set_value((f64::from(cfg.vad_auto_stop_pause_ms) / 1000.0).clamp(1.0, 30.0));
         vad_group.add(&sw_vad_trim);
         vad_group.add(&sw_vad_stop);
         vad_group.add(&spin_pause);
         settings_page.add(&vad_group);
 
-        let gpu_group = adw::PreferencesGroup::builder()
-            .title(strings.grp_gpu_and_live)
-            .build();
+        let gpu_group = adw::PreferencesGroup::new();
         let spin_idle = adw::SpinRow::with_range(0.0, 60.0, 1.0);
-        spin_idle.set_title(strings.lbl_idle_unload);
-        spin_idle.set_subtitle(strings.lbl_idle_unload_sub);
         spin_idle.set_value(f64::from(cfg.idle_unload_minutes));
         let sw_keep_tinyasr = adw::SwitchRow::builder()
-            .title(strings.lbl_keep_tinyasr_preloaded)
-            .subtitle(strings.lbl_keep_tinyasr_preloaded_sub)
             .active(cfg.keep_tinyasr_preloaded)
             .build();
         let sw_whisper_live = adw::SwitchRow::builder()
-            .title(strings.lbl_whisper_live_exp)
             .active(cfg.whisper_live_experimental)
             .build();
         let sw_gigaam_live = adw::SwitchRow::builder()
-            .title(strings.lbl_gigaam_live_exp)
             .active(cfg.gigaam_live_experimental)
             .build();
         let hud_labels: Vec<&str> = HudPosition::ALL
@@ -1059,7 +1069,6 @@ impl Component for ArcVoiceApp {
             .map(|&p| strings.hud_position_label(p))
             .collect();
         let combo_hud = adw::ComboRow::builder()
-            .title(strings.lbl_hud_position)
             .model(&gtk4::StringList::new(&hud_labels))
             .selected(cfg.hud_position.to_index())
             .build();
@@ -1071,44 +1080,35 @@ impl Component for ArcVoiceApp {
         gpu_group.add(&combo_hud);
         settings_page.add(&gpu_group);
 
-        let sc_group = adw::PreferencesGroup::builder()
-            .title(strings.grp_shortcuts)
-            .build();
+        let sc_group = adw::PreferencesGroup::new();
         let portal_row = adw::ActionRow::builder()
-            .title(strings.lbl_portal_shortcuts)
-            .subtitle("Initializing…")
+            .use_markup(false)
             .build();
         let btn_configure_portal = gtk4::Button::builder()
-            .label(strings.btn_configure_portal)
             .valign(gtk4::Align::Center)
             .sensitive(false)
             .build();
         portal_row.add_suffix(&btn_configure_portal);
 
         let kde_row = adw::ActionRow::builder()
-            .title(strings.lbl_kde_shortcut)
             .subtitle("Ctrl+Alt+S")
             .build();
         let btn_kde = gtk4::Button::builder()
-            .label(strings.btn_install_kde_shortcut)
             .valign(gtk4::Align::Center)
             .build();
         kde_row.add_suffix(&btn_kde);
 
         let cli_row = adw::ActionRow::builder()
-            .title(strings.lbl_cli_fallback)
             .subtitle("arc-voice --toggle")
             .build();
         let btn_copy_cli = gtk4::Button::builder()
             .icon_name("edit-copy-symbolic")
-            .tooltip_text(strings.btn_copy)
             .valign(gtk4::Align::Center)
             .css_classes(["flat"])
             .build();
         cli_row.add_suffix(&btn_copy_cli);
 
         let sw_autostart = adw::SwitchRow::builder()
-            .title(strings.lbl_autostart)
             .active(cfg.autostart)
             .build();
 
@@ -1118,7 +1118,7 @@ impl Component for ArcVoiceApp {
         sc_group.add(&sw_autostart);
         settings_page.add(&sc_group);
 
-        stack.add_titled_with_icon(
+        let settings_tab = stack.add_titled_with_icon(
             &settings_page,
             Some("settings"),
             strings.tab_settings,
@@ -1220,7 +1220,6 @@ impl Component for ArcVoiceApp {
                 let _ = tx.send(AppMsg::SetMode(mode));
             }
         });
-        let _ = lang_search; // wired below using sender + active model state
         combo_paste.connect_selected_notify({
             let tx = tx_ui.clone();
             let sup = Rc::clone(&sup);
@@ -1250,8 +1249,11 @@ impl Component for ArcVoiceApp {
         });
         sw_mute.connect_active_notify({
             let tx = tx_ui.clone();
+            let sup = Rc::clone(&sup);
             move |r| {
-                let _ = tx.send(AppMsg::SetMuteChimes(r.is_active()));
+                if !*sup.borrow() {
+                    let _ = tx.send(AppMsg::SetMuteChimes(r.is_active()));
+                }
             }
         });
         sw_vad_trim.connect_active_notify({
@@ -1453,7 +1455,46 @@ impl Component for ArcVoiceApp {
         let model_ids_slot: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
         let mic_names_slot: Rc<RefCell<Vec<Option<String>>>> = Rc::new(RefCell::new(vec![None]));
 
+        // The labels are also applied on startup, using the same bindings as a locale change.
+        let translate_extra = move |s: &Strings| {
+            dict_tab.set_title(Some(s.tab_dictation));
+            settings_tab.set_title(Some(s.tab_settings));
+            btn_models.set_label(s.btn_models);
+            btn_dict.set_label(s.btn_dictionary);
+            controls_group.set_title(s.grp_controls);
+            btn_refresh_mics.set_tooltip_text(Some(s.btn_refresh_mics));
+            file_group.set_title(s.grp_file_transcribe);
+            file_row.set_title(s.lbl_drop_hint);
+            btn_pick_file.set_label(s.btn_transcribe_file);
+            hist_group.set_title(s.grp_history);
+            btn_clear_hist.set_label(s.btn_clear);
+            behav_group.set_title(s.grp_behavior);
+            sw_trailing.set_title(s.lbl_trailing_space);
+            sw_clipboard.set_title(s.lbl_preserve_clipboard);
+            combo_ui_lang.set_title(s.lbl_ui_language);
+            vad_group.set_title(s.grp_vad);
+            sw_vad_trim.set_title(s.lbl_vad_trim);
+            sw_vad_stop.set_title(s.lbl_vad_auto_stop);
+            gpu_group.set_title(s.grp_gpu_and_live);
+            sw_keep_tinyasr.set_title(s.lbl_keep_tinyasr_preloaded);
+            sw_keep_tinyasr.set_subtitle(s.lbl_keep_tinyasr_preloaded_sub);
+            combo_hud.set_title(s.lbl_hud_position);
+            sc_group.set_title(s.grp_shortcuts);
+            kde_row.set_title(s.lbl_kde_shortcut);
+            btn_kde.set_label(s.btn_install_kde_shortcut);
+            cli_row.set_title(s.lbl_cli_fallback);
+            btn_copy_cli.set_tooltip_text(Some(s.btn_copy));
+            sw_autostart.set_title(s.lbl_autostart);
+            spin_pause.set_title(s.lbl_vad_pause_sec);
+            spin_pause.set_subtitle(s.lbl_vad_pause_sub);
+            spin_idle.set_title(s.lbl_idle_unload);
+            spin_idle.set_subtitle(s.lbl_idle_unload_sub);
+            relabel_combo(&combo_ui_lang, &[s.lbl_ui_lang_system, "English", "Русский"]);
+            let labels: Vec<_> = HudPosition::ALL.iter().map(|&p| s.hud_position_label(p)).collect();
+            relabel_combo(&combo_hud, &labels);
+        };
         let widgets = AppWidgets {
+            translate_extra: Box::new(translate_extra),
             stack,
             toast_overlay,
             banner,
@@ -1472,14 +1513,15 @@ impl Component for ArcVoiceApp {
             lang_list,
             combo_paste,
             combo_mic: combo_mic.clone(),
+            sw_mute,
             sw_whisper_live,
             sw_gigaam_live,
             history_list,
             portal_row,
             btn_configure_portal,
         };
+        widgets.translate(strings);
 
-        let search_model_state = Rc::new(RefCell::new((cfg.active_model.clone(), Vec::<String>::new())));
         let tx = tx_ui.clone();
         let manager = ModelsManager::new(xdg.clone(), move |event| {
             let _ = tx.send(AppMsg::ModelsDialog(event));
@@ -1496,7 +1538,8 @@ impl Component for ArcVoiceApp {
             model_ids: Rc::clone(&model_ids_slot),
             mic_names: Rc::clone(&mic_names_slot),
             active_model_langs: Vec::new(),
-            search_model_state: Rc::clone(&search_model_state),
+            portal_status: None,
+            uinput_warning: false,
             pending_model_switch: None,
             history_items: Vec::new(),
             history_dirty: false,
@@ -1514,6 +1557,7 @@ impl Component for ArcVoiceApp {
             widgets,
         };
 
+        model.refresh_portal();
         model.refresh_model_combo();
         model.refresh_mic_combo();
         model.refresh_language_ui(&sender);
@@ -1521,67 +1565,8 @@ impl Component for ArcVoiceApp {
 
         // Live cross-language search inside the language picker popover.
         let search_tx = sender.input_sender().clone();
-        let search_list = model.widgets.lang_list.clone();
-        let search_pop = model.widgets.lang_popover.clone();
-        let search_lang = model.lang;
-        let search_strings = model.strings;
-        let search_state = Rc::clone(&search_model_state);
-        lang_search.connect_search_changed(move |entry| {
-            let query = entry.text();
-            while let Some(child) = search_list.first_child() {
-                search_list.remove(&child);
-            }
-            let (model_id, loaded_langs) = search_state.borrow().clone();
-            let kind = ModelKind::from_id(&model_id).unwrap_or(ModelKind::TinyAsr {
-                pack_id: "en-ru-uk".to_string(),
-            });
-            let tiny_langs = if matches!(kind, ModelKind::TinyAsr { .. })
-                && !loaded_langs.is_empty()
-            {
-                Some(loaded_langs.as_slice())
-            } else {
-                None
-            };
-            let spec = languages_for_model(&kind, tiny_langs);
-            let q = query.trim().to_lowercase();
-            let auto_matches = q.is_empty() || "auto auto-detect авто автоопределение".contains(&q);
-            if spec.allow_auto && auto_matches {
-                let row = adw::ActionRow::builder()
-                    .title(search_strings.lbl_lang_auto)
-                    .activatable(true)
-                    .build();
-                let tx = search_tx.clone();
-                let pop = search_pop.clone();
-                row.connect_activated(move |_| {
-                    pop.popdown();
-                    let _ = tx.send(AppMsg::SetLanguage(LanguageChoice::Auto));
-                });
-                search_list.append(&row);
-            }
-            for opt in spec
-                .entries
-                .into_iter()
-                .filter(|e| matches_language_query(e, query.as_str()))
-            {
-                let sub = display_subtitle(&opt, search_lang);
-                let row = adw::ActionRow::builder()
-                    .title(display_title(&opt))
-                    .subtitle(&sub)
-                    .activatable(true)
-                    .build();
-                let choice = match opt.code.as_str() {
-                    "ru" => LanguageChoice::Russian,
-                    "en" => LanguageChoice::English,
-                    other => LanguageChoice::Code(other.to_string()),
-                };
-                let tx = search_tx.clone();
-                let pop = search_pop.clone();
-                row.connect_activated(move |_| {
-                    pop.popdown();
-                    let _ = tx.send(AppMsg::SetLanguage(choice.clone()));
-                });
-                search_list.append(&row);
-            }
+        lang_search.connect_search_changed(move |_| {
+            let _ = search_tx.send(AppMsg::SearchLanguage);
         });
 
         let sup_m = Rc::clone(&suppress_signals);
@@ -1650,8 +1635,7 @@ impl Component for ArcVoiceApp {
                                 }
                             }
                             if self.fallback_banner.take().is_some() {
-                                self.widgets.banner.set_revealed(false);
-                                self.widgets.banner.set_title("");
+                                self.refresh_banner();
                             }
                             self.refresh_model_combo();
                             self.refresh_language_ui(&sender);
@@ -1705,11 +1689,12 @@ impl Component for ArcVoiceApp {
                 }
                 ControllerEvent::FallbackNotice(notice) => {
                     let msg = format_fallback_notice(&notice, self.strings);
-                    self.fallback_banner = Some(msg.clone());
+                    self.fallback_banner = Some(notice);
                     self.widgets.banner.set_title(&msg);
                     self.widgets.banner.set_revealed(true);
                 }
                 ControllerEvent::UinputUnavailable => {
+                    self.uinput_warning = true;
                     self.widgets
                         .banner
                         .set_title(self.strings.lbl_banner_uinput_missing);
@@ -1751,6 +1736,9 @@ impl Component for ArcVoiceApp {
                 }
                 TrayAction::ToggleMuteChimes(muted) => {
                     self.cfg.chimes_muted = muted;
+                    *self.suppress_signals.borrow_mut() = true;
+                    self.widgets.sw_mute.set_active(muted);
+                    *self.suppress_signals.borrow_mut() = false;
                     self.save_and_push_cfg();
                 }
                 TrayAction::ShowWindow => {
@@ -1772,17 +1760,10 @@ impl Component for ArcVoiceApp {
             AppMsg::PortalEvent(PortalShortcutEvent::Cancel) => {
                 self.send_cmd(ControllerCommand::Cancel);
             }
-            AppMsg::PortalStatus(status) => match status {
-                PortalShortcutStatus::Active { toggle_trigger, .. } => {
-                    let sub = toggle_trigger.unwrap_or_else(|| "Active".to_string());
-                    self.widgets.portal_row.set_subtitle(&sub);
-                    self.widgets.btn_configure_portal.set_sensitive(true);
-                }
-                PortalShortcutStatus::Unavailable(reason) => {
-                    self.widgets.portal_row.set_subtitle(&reason);
-                    self.widgets.btn_configure_portal.set_sensitive(false);
-                }
-            },
+            AppMsg::PortalStatus(status) => {
+                self.portal_status = Some(status);
+                self.refresh_portal();
+            }
             AppMsg::ToggleRecord => self.send_cmd(ControllerCommand::Toggle),
             AppMsg::CancelRecord => self.send_cmd(ControllerCommand::Cancel),
             AppMsg::RefreshMics => self.refresh_mic_combo(),
@@ -1901,6 +1882,10 @@ impl Component for ArcVoiceApp {
                     self.save_and_push_cfg();
                 }
             }
+            AppMsg::SearchLanguage => {
+                let query = self.widgets.lang_search.text();
+                self.rebuild_language_list(query.as_str(), &sender);
+            }
             AppMsg::SetLanguage(lang) => {
                 self.cfg.language = lang;
                 self.refresh_language_ui(&sender);
@@ -2000,8 +1985,17 @@ impl Component for ArcVoiceApp {
                 self.lang = UiLang::detect(ov.as_deref());
                 self.strings = Strings::for_lang(self.lang);
                 self.cfg.ui_language = ov;
+                *self.suppress_signals.borrow_mut() = true;
+                self.widgets.translate(self.strings);
+                *self.suppress_signals.borrow_mut() = false;
+                self.refresh_banner();
+                self.refresh_portal();
+                self.refresh_model_combo();
+                self.refresh_mic_combo();
+                self.refresh_language_ui(&sender);
+                self.rebuild_history_list(&sender);
+                self.update_state_widgets(root.is_visible());
                 self.save_and_push_cfg();
-                self.toast(self.strings.lbl_ui_lang_restart_hint);
             }
             AppMsg::SetAutostart(enabled) => {
                 self.cfg.autostart = enabled;
