@@ -275,3 +275,32 @@ pub fn display_subtitle(opt: &LanguageOption, ui_lang: UiLang) -> String {
         format!("{localized} · {}", opt.code)
     }
 }
+
+/// Resolve a saved preference against this engine without overwriting it when
+/// switching temporarily to a model with a smaller language catalog.
+pub fn effective_language(
+    kind: &ModelKind,
+    loaded: &[String],
+    preferred: &crate::config::LanguageChoice,
+) -> crate::config::LanguageChoice {
+    use crate::config::LanguageChoice;
+    let spec = languages_for_model(kind, Some(loaded));
+    if spec.locked_single {
+        return LanguageChoice::from_token(&spec.entries[0].code);
+    }
+    preferred.as_iso_code()
+        .and_then(|code| spec.entries.iter().find(|e| e.code.eq_ignore_ascii_case(code)))
+        .map(|entry| LanguageChoice::from_token(&entry.code))
+        .unwrap_or(LanguageChoice::Auto)
+}
+
+#[test]
+fn switching_away_from_whisper_does_not_send_an_unsupported_language_to_tinyasr() {
+    use crate::config::LanguageChoice;
+    let french = LanguageChoice::Code("fr".into());
+    let pack = ModelKind::from_id("tinyasr:en-ru-uk").unwrap();
+    assert_eq!(effective_language(&pack, &[], &french), LanguageChoice::Auto);
+    assert_eq!(effective_language(&pack, &["en".into()], &french), LanguageChoice::English);
+    assert_eq!(effective_language(&ModelKind::GigaAmV3E2eRnnt, &[], &french), LanguageChoice::Russian);
+    assert_eq!(effective_language(&ModelKind::WhisperLargeV3Turbo, &[], &french), french);
+}

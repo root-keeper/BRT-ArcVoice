@@ -595,3 +595,50 @@ fn live_overrun_and_decoder_failure_stop_capture_without_waiting_for_user_input(
         ctrl.shutdown();
     }
 }
+
+#[test]
+fn replacing_a_per_pack_vad_source_reloads_the_active_gpu_once_per_change() {
+    use arc_voice::controller::find_shared_vad_path;
+    let dir = tempdir().unwrap();
+    let xdg = setup_sandbox(dir.path());
+    let mut cfg = AppConfig {
+        active_model: "gigaam-v3".into(),
+        chimes_muted: true,
+        ..Default::default()
+    };
+    let default = xdg.models_dir.join("tinyasr/silero_vad.onnx");
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut ctrl = Controller::spawn_with_all_hooks(
+        xdg,
+        cfg.clone(),
+        Dictionary::default(),
+        Box::new(move |kind, cfg, dirs, _| {
+            assert_eq!(kind.id(), "gigaam-v3");
+            tx.send(find_shared_vad_path(cfg, dirs)).unwrap();
+            Ok(Box::new(DummyBackend(kind.clone())))
+        }),
+        Box::new(FullSink(Arc::default())),
+        Box::new(|_, _| unreachable!()),
+        false,
+        None,
+        |_| {},
+    );
+    let limit = Duration::from_secs(3);
+    assert_eq!(rx.recv_timeout(limit).unwrap(), Some(default.clone()));
+    for (name, id) in [("imported", "tinyasr:en-ru-uk"), ("other", "tinyasr")] {
+        let custom = dir.path().join(name);
+        fs::create_dir(&custom).unwrap();
+        fs::write(custom.join("en-ru-uk.tzf"), b"x").unwrap();
+        fs::write(custom.join("silero_vad.onnx"), b"y").unwrap();
+        cfg.custom_model_paths.clear();
+        cfg.custom_model_paths.insert(id.to_owned(), custom.clone());
+        ctrl.send(ControllerCommand::UpdateConfig(cfg.clone()));
+        ctrl.send(ControllerCommand::RefreshModels);
+        assert_eq!(rx.recv_timeout(limit).unwrap(), Some(custom.join("silero_vad.onnx")));
+    }
+    cfg.custom_model_paths.clear();
+    ctrl.send(ControllerCommand::UpdateConfig(cfg));
+    assert_eq!(rx.recv_timeout(limit).unwrap(), Some(default));
+    ctrl.shutdown();
+    assert_eq!(rx.try_iter().count(), 0);
+}

@@ -21,6 +21,7 @@ use crate::audio::file_decode::decode_audio_file;
 use crate::audio::vad::{DEFAULT_VAD_THRESHOLD, SileroVad};
 use crate::config::{AppConfig, PasteMode, TranscriptionMode, XdgPaths};
 use crate::logging::failure;
+use crate::languages::effective_language;
 use crate::history::{TranscriptEntry, TranscriptHistory};
 use crate::postprocess::dictionary::{Dictionary, format_output};
 use crate::store::{
@@ -1481,7 +1482,7 @@ impl Worker {
                 None
             };
             let req = TranscribeRequest {
-                language: self.cfg.language.clone(),
+                language: effective_language(&backend.kind(), &backend.supported_languages(), &self.cfg.language),
                 context_phrases: Vec::new(),
             };
             let dict = self.dict.clone();
@@ -1647,7 +1648,7 @@ impl Worker {
         };
 
         let req = TranscribeRequest {
-            language: self.cfg.language.clone(),
+            language: effective_language(&backend.kind(), &backend.supported_languages(), &self.cfg.language),
             context_phrases: Vec::new(),
         };
 
@@ -1694,7 +1695,11 @@ impl Worker {
                             reason: err_msg.clone(),
                         },
                     ));
-                    if let Ok(res) = cpu.transcribe_batch(effective_pcm, &req) {
+                    let cpu_req = TranscribeRequest {
+                        language: effective_language(&cpu.kind(), &cpu.supported_languages(), &self.cfg.language),
+                        ..req
+                    };
+                    if let Ok(res) = cpu.transcribe_batch(effective_pcm, &cpu_req) {
                         if let Ok((Some(entry), _)) = deliver_transcript(
                             &cpu_id,
                             &res.text,

@@ -282,8 +282,16 @@ pub fn find_shared_vad_path(cfg: &AppConfig, xdg: &XdgPaths) -> Option<PathBuf> 
         .ok()
         .filter(|k| matches!(k, ModelKind::TinyAsr { .. }))
         .and_then(|k| resolve_model_dir(&k, cfg, xdg));
+    let per_pack = cfg.custom_model_paths.iter().filter_map(|(id, path)| {
+        let kind = ModelKind::from_id(id).ok()?;
+        if !id.starts_with("tinyasr:") {
+            return None;
+        }
+        validate_model_dir(&kind, path).ok()
+    });
     active
         .into_iter()
+        .chain(per_pack)
         .chain(tiny_dirs(cfg, xdg))
         .map(|d| d.join("silero_vad.onnx"))
         .find(|p| nonempty(p))
