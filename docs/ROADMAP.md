@@ -4,7 +4,8 @@ Development is local on `release/v4.1.0`. The [execution register](v4.1_features
 
 ## 4.1.0 sequence
 
-- [ ] Stabilize first launch, nested runtime resolution, downloads, model import and activation. Cover with offline regressions and isolated GUI tests.
+- [x] Prove bounded runtime resolution and staged extraction on compact and official archives (`15729e4`).
+- [ ] Stabilize first launch, downloads, model import and activation. Cover with offline regressions and isolated GUI tests.
 - [ ] Finish AUD-006 through AUD-021, including worker recovery, resource bounds, CLI parity, desktop integration and packaging controls. Re-audit and reproduce additional issues independently.
 - [ ] Pass clean CPU and Intel GPU workflows without overrides, import and fault tests before feature work.
 - [ ] Validate continuous dictation, full Large-v3 live, GigaAM live performance and Parakeet TDT on the target hardware.
