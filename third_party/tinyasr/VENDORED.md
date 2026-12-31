@@ -6,4 +6,5 @@
 - **License:** `Apache-2.0` (preserved verbatim in `LICENSE`)
 - **Contents:** Only pure-Rust `src/`, C headers `include/`, `Cargo.toml`, `LICENSE`, and `README.md` (~832 KiB). The upstream `models/` directory (~3.3 GB of pre-committed model weights), `web/`, and benchmark artifacts are intentionally excluded.
 - **Local modifications:** `Cargo.toml` sets `crate-type = ["rlib"]` and drops `[profile.release]` (ignored in non-root crates) to avoid Cargo warnings.
+- ArcVoice adds an opt-in append-only mode in `src/session.rs` to trim idle audio, bound turns without viable cuts and skip retaining committed words for a final replacement. Batch and the default upstream streaming behavior are unchanged.
 - **Future plan:** Replace with a crates.io dependency once upstream publishes `tinyasr 0.2.0` (API v10+).

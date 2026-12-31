@@ -180,3 +180,73 @@ fn compact_whisper_caches_reload_real_speech() {
         }
     }
 }
+
+fn rss_kib() -> usize {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    let line = status
+        .lines()
+        .find(|line| line.starts_with("VmRSS:"))
+        .unwrap();
+    line.split_whitespace().nth(1).unwrap().parse().unwrap()
+}
+
+#[test]
+#[ignore = "requires an en-ru-uk TinyASR pack and Russian fixture, run without concurrent tests"]
+fn tinyasr_long_silence_releases_pcm_and_preserves_speech() {
+    let dir = asset("TEST_TINY_MODEL");
+    let mut model = arc_voice::asr::tinyasr_backend::TinyAsrBackend::load(
+        "en-ru-uk",
+        &dir.join("en-ru-uk.tzf"),
+        &dir.join("silero_vad.onnx"),
+        Some(&dir.join("tinylid.bin")),
+        Some(&dir.join("tinypar.tpar")),
+        3,
+    )
+    .unwrap();
+    let req = TranscribeRequest {
+        language: LanguageChoice::Russian,
+        ..Default::default()
+    };
+    let speech = decode_audio_file(&asset("TEST_ASR_RU")).unwrap();
+    let mut stream = model.start_stream(&req).unwrap();
+    let mut base = 0;
+    let mut peak = 0;
+    let mut commits = Vec::new();
+    let start = Instant::now();
+    for second in 1..=300 {
+        for _ in 0..10 {
+            for event in stream.push(&[0.0; 1600]).unwrap() {
+                if let StreamEvent::Commit(text) = event {
+                    panic!("unexpected silence commit ({} bytes)", text.len());
+                }
+            }
+        }
+        if second % 30 == 0 {
+            let rss = rss_kib();
+            if base == 0 {
+                base = rss;
+            }
+            peak = peak.max(rss);
+            println!(
+                "{second} s silence after {:?}, RSS {rss} KiB",
+                start.elapsed()
+            );
+        }
+    }
+    for chunk in speech.chunks(1600) {
+        commits.extend(stream.push(chunk).unwrap());
+    }
+    commits.extend(stream.finish().unwrap());
+    let text = commits
+        .into_iter()
+        .filter_map(|e| match e {
+            StreamEvent::Commit(t) => Some(t),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
+    assert_eq!(text.matches("похвал").count(), 1);
+    assert_eq!(text.matches("лукомор").count(), 1);
+    assert!(peak <= base + 8192, "RSS grew by {} KiB", peak - base);
+}

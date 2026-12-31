@@ -1,3 +1,4 @@
+// Modified by ArcVoice for bounded, append-only Live dictation.
 //! Live recognition: the logic of the web demo's worker (asr/tinyzipf/web/demo_template.html).
 //!
 //! One streaming pass (320 ms chunks) over all the audio gives the live text; the "open" region (after the last
@@ -86,6 +87,7 @@ pub struct Session<'m> {
     open_ends: Vec<(f64, String)>, // sentence ends the last re-decode wrote (end s, word)
     prev_ends: Vec<(f64, String)>, // and the one before it
     last_frozen: Vec<(f64, String)>, // last few frozen words (end s, norm) to dedup late stream tail after freeze
+    append_only: bool,
     committed: Vec<Vec<Word>>, // kept only when tinypar is set, to format with full context at finish()
     ctx_graph: Option<crate::context::ContextGraph>, // context biasing for full-context re-decodes
 }
@@ -138,9 +140,17 @@ impl<'m> Session<'m> {
             open_ends: Vec::new(),
             prev_ends: Vec::new(),
             last_frozen: Vec::new(),
+            append_only: false,
             committed: Vec::new(),
             ctx_graph: None,
         })
+    }
+
+    /// Bound retained audio and skip the full-session paragraph replacement.
+    /// Call before the first push for sinks that insert each commit immediately.
+    pub fn set_append_only(&mut self) {
+        self.append_only = true;
+        self.committed.clear();
     }
 
     /// Bias full-context re-decodes toward rare / OOV words automatically extracted from prioritized raw text sources
@@ -424,7 +434,7 @@ impl<'m> Session<'m> {
         if let Some(w) = words.last() {
             self.last_end = w.end as f64;
         }
-        if self.m.para.is_some() {
+        if !self.append_only && self.m.para.is_some() {
             self.committed.push(words.clone());
         }
         self.ev.push(Event::Commit(words));
@@ -616,6 +626,28 @@ impl<'m> Session<'m> {
             && (self.quiet >= PAUSE || self.pos - self.full_at >= refresh)
         {
             self.redecode(false);
+        }
+        if self.append_only {
+            // A stream without words (silence or continuous noise) may never
+            // freeze. Keep the 1 s lead-in used by compress and left context.
+            if !self.spoke && self.open.is_empty() && self.pos - self.open0 > 8 * SR {
+                self.open0 = self.pos - SR;
+                self.ctx_len = 0;
+                self.trim();
+            } else if self.pos - self.open0 > 30 * SR {
+                // Normal speech commits at sentence ends or the 20 s pause
+                // heuristic. Bound pathological turns with no suitable cut.
+                self.redecode(true);
+                if self.pos - self.open0 > 30 * SR {
+                    if self.open.is_empty() {
+                        self.open0 = self.pos - SR;
+                        self.ctx_len = 0;
+                        self.trim();
+                    } else {
+                        self.commit(true);
+                    }
+                }
+            }
         }
         self.display();
     }

@@ -197,6 +197,7 @@ fn create_session<'m>(
 ) -> Result<tinyasr::Session<'m>> {
     let mut session = tinyasr::Session::new(models, lang, tinyasr::Options::default())
         .map_err(|e| anyhow::anyhow!("tinyasr Session::new({lang}): {e}"))?;
+    session.set_append_only();
     if !context_phrases.is_empty() {
         let refs: Vec<&str> = context_phrases.iter().map(String::as_str).collect();
         session.set_context_phrases(&refs, tinyasr::DEFAULT_CONTEXT_SCORE);
