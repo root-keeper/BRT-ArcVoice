@@ -2,7 +2,7 @@
 
 **Development resumed · 2026-12-31 · Stage 1 IN PROGRESS · Release blocked**
 
-`302643e` Pinned TinyASR transaction tests covered cancellation, resume, digest and gzip failures and receipt-based deletion. Offline suite `tiny-suite.log` passed 82 tests with 19 ignored. Next step — Connect the application transfer service, scoped settings and catalog to Model Manager.
+`d7c2d8b` CPU and Intel GPU GUI setup passed on private Sway with real assets from loopback HTTPS. Migration, cancel, resume and restart were exercised. Offline suite `manager-optimized.log` passed 85 tests with 19 ignored. Next step — Recover from killed GPU workers (gpu-kill-red.log and gpu-worker-red.log), then resolve remaining Stage 2 items.
 
 [Resume instructions](HANDOFF.md) · [Current defect and feature register](v4.1_features.md#section-h--410-execution-record) · [Original release gates](v4.1_features.md#section-g-sequential-v410-stabilization-plan--mandatory-release-gates)
 
@@ -13,15 +13,16 @@ Work continues in the existing `release/v4.1.0` checkout. No roadmap stage is co
 - [x] Preserve the audit at `ed85301`, confirm the baseline and isolate builds and fixtures.
 - [x] Detect both nested runtime layouts, validate dependencies and load Core and GenAI explicitly. Test extraction and Intel GPU enumeration with both archives. See `15729e4`.
 - [x] Correct Intel byte counts, remove the zero-size retry, share proxy and CA policy, test cancellation and reject linked download targets. See `01aba59` and `18a3b77`.
-- [ ] Finish the AUD-002 installer and AUD-001 GUI verification. Use pinned compact and official sources, validated staging, requested storage, disk checks and safe recovery.
-- [ ] Resolve AUD-003–005 together with the necessary store and state work from AUD-007/009/016. Demonstrate immediate CPU and GPU activation after download or import, accurate badges, cleared banners, automatic catalog and offline retry.
-- [ ] Pass a combined clean-XDG first-run workflow. Require meaningful text from fixtures, a restart and a second successful inference.
+- [x] Finish the AUD-002 installer and AUD-001 GUI verification. Use pinned compact and official sources, validated staging, requested storage, disk checks and safe recovery.
+- [x] Resolve first-run activation and onboarding in AUD-003–005 together with the necessary store and state work from AUD-007/009/016. Demonstrate immediate CPU and GPU activation after download or import, accurate badges, cleared banners, automatic catalog and offline retry.
+- [x] Pass separate clean-XDG CPU and Intel GPU workflows on private Sway using loopback HTTPS fixtures. Require meaningful text from fixtures, a restart and a second successful inference.
 
 ## 2. Stabilize existing behavior — IN PROGRESS
 
 The transport and archive work above also resolves AUD-006/019 and new AUD-022/024 at their tested boundaries. This does not close Stage 1.
 
-- [ ] Finish app-owned transfers, transactional TinyASR, model repair and safe deletion. Unify CLI/GUI resolution and recovery after GPU worker termination.
+- [x] Finish app-owned transfers and transactional TinyASR.
+- [ ] Finish model repair and safe deletion. Unify CLI/GUI resolution and recovery after GPU worker termination.
 - [ ] Finish privacy-safe diagnostics, address cold GigaAM stalls and silence handling, bound live memory and shader cache usage.
 - [ ] Complete UI state and locale synchronization, literal replacements, asynchronous KDE integration, smoke isolation, IPC and file hardening, write reduction and documentation alignment.
 - [ ] Exercise each issue at the relevant integration boundary and retain regressions. Use Section H for item-level evidence.

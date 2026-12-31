@@ -2,7 +2,7 @@
 
 **2026-12-31 · Development resumed · Stage 1 IN PROGRESS · Release NO-GO**
 
-Continue in the existing checkout on `release/v4.1.0`. `302643e` Pinned TinyASR transaction tests covered cancellation, resume, digest and gzip failures and receipt-based deletion. Offline suite `tiny-suite.log` passed 82 tests with 19 ignored. **Next step** — Connect the application transfer service, scoped settings and catalog to Model Manager. No 4.1 package or release gate accepted. See Section H for current item statuses. The original transfer notes below record the starting environment and historical evidence.
+Continue in the existing checkout on `release/v4.1.0`. `d7c2d8b` CPU and Intel GPU GUI setup passed on private Sway with real assets from loopback HTTPS. Migration, cancel, resume and restart were exercised. Offline suite `manager-optimized.log` passed 85 tests with 19 ignored. **Next step** — Recover from killed GPU workers (gpu-kill-red.log and gpu-worker-red.log), then resolve remaining Stage 2 items. No 4.1 package or release gate accepted. See Section H for current item statuses. The original transfer notes below record the starting environment and historical evidence.
 
 ## Resume in this checkout
 
@@ -93,3 +93,7 @@ The next agent owns all further verification, including documentation changes in
 ### Isolated GUI verification, resumed session
 
 Run `bash "$AV/gui/run" PROFILE python3 -u "$AV/gui/drive.py" install` with a **new short** profile name under `$M/gui`. The helper starts a separate Bubblewrap mount and PID namespace, private D-Bus with only accessibility activation, headless Sway and a temporary XDG hierarchy. It exposes the render node only, checks that input injection and sound devices are absent, and uses an HTTPS loopback fixture server with child-local trust. Owned logs are in `$AV/logs`; the isolated shader cache is `$AV/gui-cache`. No host input is allowed. Only run AT-SPI and wtype through this helper. The runtime1 profile downloaded the compact asset via the actual Models button, selected the outer folder, then imported the read-only GigaAM directory. It remained in NoModel for 20 seconds, recorded in gpu-activation-red.log. The earlier stale lock and stale listener tests failed during concurrent subprocess creation in smoke-suite.log and smoke-ipc-final.log. See smoke-ipc-separated.log and ipc-repeat.log for the correction.
+
+### First-run results
+
+The current GUI driver scripts in `$AV/gui` use the isolated launcher above. Run `cpu.py install`, `recovery.py` and `migration.py` in different new short profiles. The successful logs are cpu3.log, recovery1.log and migration2.log. The first debug CPU runs exceeded a 20 second test budget while still transcribing. Optimizing only the TinyASR crate in dev reduced CLI inference to 1.114 seconds for 11.29 seconds of Russian. CPU recognition included errors near the end. Acceptance checked reference words rather than exact match. The GPU profile gpu2 persists for the test-child-only kill.py reproduction. Do not run these scripts against a host desktop.
