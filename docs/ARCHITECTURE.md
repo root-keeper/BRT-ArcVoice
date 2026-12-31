@@ -160,7 +160,7 @@ The GUI first requests the [pinned compact runtime](MODEL_SOURCE.md#6-on-demand-
 - **Batch Mode (all models):**
   1. Shortcut triggers `pw-record` capture immediately.
   2. If the selected GPU model was unloaded due to idle timeout, model warm-load starts **in parallel** on the engine thread while the user speaks.
-  3. On stop (manual shortcut or optional Silero VAD auto-stop on pause): optional VAD silence trimming → `transcribe_batch` → Replacement Dictionary → optional trailing space → clipboard save → `wl-copy` + `/dev/uinput` paste → clipboard restore after ~250 ms → append to in-memory history.
+  3. On stop (manual shortcut or optional Silero VAD auto-stop on pause): optional VAD silence trimming → `transcribe_batch` → Replacement Dictionary → optional trailing space → clipboard save → `wl-copy` + `/dev/uinput` paste → guarded clipboard restore after 300 ms. The transcript remains in history if copying fails.
   4. On `cancel`: kill `pw-record`, discard PCM buffer, no inference, clipboard untouched.
 - **Model-switch debounce & delayed GPU unload:**
   - UI model selection applies a **`1.5 s` debounce** so rapid dropdown browsing does not trigger thrashing loads.
@@ -170,11 +170,11 @@ The GUI first requests the [pinned compact runtime](MODEL_SOURCE.md#6-on-demand-
   - Off by default; when enabled, keeps `TinyASR` preloaded in RAM (**~75–130 MiB peak RSS** measured on `en-ru-uk`) alongside the active GPU model for CPU fallback on supported failure paths.
 - **Real-Time Mode (`TinyASR` native; `Whisper Turbo` & `GigaAM-v3` opt-in experimental):**
   1. Idle VRAM auto-unload and Silero VAD auto-stop on pause are **disabled** while Real-Time mode is active (continuous dictation; always-on listening refinements tracked in [docs/v4.1_features.md](v4.1_features.md)).
-  2. At session start, save the user's current clipboard once (if text & within size limit).
+  2. Save eligible UTF-8 text just before the first actual paste. A selection change between commits refreshes that snapshot. Silence and a missing keyboard require no clipboard snapshot.
   3. Feed PCM to the active stream through a 512 KiB queue. A stalled decoder reports an overload instead of silently dropping audio. Live capture retains no full recording.
      - `StreamEvent::Partial(text)` updates the floating HUD only.
      - `StreamEvent::Commit(text)` runs Replacement Dictionary + spacing and inserts via `wl-copy` + `/dev/uinput` (`Ctrl+V` or `Ctrl+Shift+V`).
-  4. At session end (`finish`), flush final commit, restore the saved clipboard once, and retain up to 64 KiB of recent UTF-8 output in the session history entry.
+  4. At session end (`finish`), flush final commit, restore saved text only if the last copy still matches, and retain up to 64 KiB of recent UTF-8 output in the session history entry.
 - **Audio File Transcription (Drag-and-Drop / File Picker):**
   - Shell out to system `ffmpeg -v error -i <path> -vn -ac 1 -ar 16000 -f f32le pipe:1`, run active backend in batch mode (with Silero VAD chunking for GigaAM >25 s), display & copy result.
 
@@ -202,3 +202,5 @@ The GUI first requests the [pinned compact runtime](MODEL_SOURCE.md#6-on-demand-
 | `$XDG_RUNTIME_DIR/arc_voice.{sock,lock}` | Single-user IPC socket (`0o600`) and single-instance lock |
 
 Settings and dictionary writes use private sibling files and atomic replacement. Identical settings are skipped. The two numeric settings apply immediately and share a 300 ms write delay. Other writes and shutdown flush the latest settings.
+
+The controller compares clipboard bytes before sending paste keys and before restoration. A changed or unreadable selection suppresses that action. Since Wayland selection changes and key events are separate, this is a best-effort check. Copy-only Live retains recent combined text when the final selection is still owned.

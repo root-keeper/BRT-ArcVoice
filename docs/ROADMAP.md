@@ -2,7 +2,7 @@
 
 **Development resumed · 2026-12-31 · Stage 3 IN PROGRESS · Release blocked**
 
-`93c3826` The Arch recipe now pins reviewed 4.1.0 sources. Six packaging tests passed, including tamper cases. All three cached Podman builders ran offline with 4,718,592,000 byte limits. The updated audit inspected each historical package format including RPM. No final 4.1.0 binary was built. Offline suite `version-suite.log` passed 115 tests with 25 ignored. Next step — Recheck migration, network and desktop workflows. Test user clipboard changes during Live and failures when output integration is unavailable. Repeat the clean CPU and GPU workflows before feature work.
+`30b1220` The isolated Wayland test preserved exact UTF-8 and a later user selection. clive2.log kept a 161-character TinyASR transcript without uinput and showed history plus a localized warning after a failed copy. Offline suite `clipboard-suite.log` passed 119 tests with 26 ignored. Next step — Fix AUD-028, then recheck interrupted imports and the fresh GUI baseline.
 
 [Resume instructions](HANDOFF.md) · [Current defect and feature register](v4.1_features.md#section-h--410-execution-record) · [Original release gates](v4.1_features.md#section-g-sequential-v410-stabilization-plan--mandatory-release-gates)
 
