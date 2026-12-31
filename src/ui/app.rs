@@ -8,7 +8,7 @@ use crate::audio::capture::{AudioSource, list_sources};
 use crate::config::{AppConfig, HudPosition, LanguageChoice, PasteMode, TranscriptionMode, XdgPaths};
 use crate::controller::{
     Controller, ControllerCommand, ControllerEvent, EngineState, FallbackNotice,
-    effective_transcription_mode, list_model_availability,
+    effective_transcription_mode, ModelInventory,
 };
 use crate::history::TranscriptEntry;
 use crate::ipc::{IpcCommand, IpcServer, SingleInstanceLock};
@@ -123,6 +123,7 @@ pub struct ArcVoiceApp {
     lang: UiLang,
     strings: &'static Strings,
     engine_state: EngineState,
+    inventory: ModelInventory,
     model_ids: Rc<RefCell<Vec<String>>>,
     mic_names: Rc<RefCell<Vec<Option<String>>>>,
     active_model_langs: Vec<String>,
@@ -341,12 +342,10 @@ impl ArcVoiceApp {
     }
 
     fn installed_models_list(&self) -> Vec<(String, String)> {
-        list_model_availability(&self.cfg, &self.xdg)
-            .into_iter()
-            .filter(|m| m.installed)
+        self.inventory.runnable()
             .map(|m| {
                 let lbl = friendly_model_label(&m.id, self.strings);
-                (m.id, lbl)
+                (m.id.clone(), lbl)
             })
             .collect()
     }
@@ -522,15 +521,13 @@ impl ArcVoiceApp {
 
     fn refresh_model_combo(&mut self) {
         *self.suppress_signals.borrow_mut() = true;
-        let items: Vec<_> = list_model_availability(&self.cfg, &self.xdg)
-            .into_iter()
-            .filter(|m| m.installed)
+        let items: Vec<_> = self.inventory.runnable()
             .collect();
         let mut ids = Vec::new();
         let mut labels = Vec::new();
         for item in items {
             labels.push(friendly_model_label(&item.id, self.strings));
-            ids.push(item.id);
+            ids.push(item.id.clone());
         }
         if labels.is_empty() {
             labels.push(self.strings.lbl_status_no_model.to_string());
@@ -1488,6 +1485,7 @@ impl Component for ArcVoiceApp {
             lang,
             strings,
             engine_state: EngineState::Idle,
+            inventory: ModelInventory::default(),
             model_ids: Rc::clone(&model_ids_slot),
             mic_names: Rc::clone(&mic_names_slot),
             active_model_langs: Vec::new(),
@@ -1628,11 +1626,26 @@ impl Component for ArcVoiceApp {
     fn update(&mut self, msg: Self::Input, sender: ComponentSender<Self>, root: &Self::Root) {
         match msg {
             AppMsg::ControllerEv(ev) => match ev {
+                ControllerEvent::InventoryUpdated(inventory) => {
+                    self.inventory = inventory;
+                    self.refresh_model_combo();
+                    self.sync_tray();
+                }
                 ControllerEvent::StateChanged(next) => {
                     match &next {
                         EngineState::Ready { model_id, .. }
                         | EngineState::Standby { model_id, .. } => {
-                            self.cfg.active_model = model_id.clone();
+                            if self.cfg.active_model != *model_id {
+                                self.cfg.active_model = model_id.clone();
+                                if let Err(error) = self.cfg.save_to_file(&self.xdg.config_file()) {
+                                    log::warn!("Failed to persist activated model: {error:#}");
+                                }
+                            }
+                            if self.fallback_banner.take().is_some() {
+                                self.widgets.banner.set_revealed(false);
+                            }
+                            self.refresh_model_combo();
+                            self.refresh_language_ui(&sender);
                         }
                         EngineState::Recording { .. } => {
                             self.last_partial.clear();

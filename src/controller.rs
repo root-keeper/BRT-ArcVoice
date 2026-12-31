@@ -46,6 +46,35 @@ pub struct ModelAvailability {
     pub is_managed: bool,
 }
 
+/// One controller-owned view of usable files and runtime availability.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ModelInventory {
+    pub models: Vec<ModelAvailability>,
+    pub runtime: Option<OpenVinoRuntimePaths>,
+    pub stale_runtime: bool,
+    pub shared_vad: Option<PathBuf>,
+}
+
+impl ModelInventory {
+    pub fn scan(cfg: &AppConfig, xdg: &XdgPaths) -> Self {
+        let selection = select_runtime(cfg, xdg);
+        Self {
+            models: list_model_availability(cfg, xdg),
+            runtime: selection.runtime,
+            stale_runtime: selection.stale_preference,
+            shared_vad: find_shared_vad_path(cfg, xdg),
+        }
+    }
+
+    pub fn runnable(&self) -> impl Iterator<Item = &ModelAvailability> {
+        self.models.iter().filter(|m| m.installed && (!m.needs_openvino || self.runtime.is_some()))
+    }
+
+    fn location(&self, kind: &ModelKind) -> Option<&Path> {
+        self.runnable().find(|m| m.kind == *kind)?.resolved_dir.as_deref()
+    }
+}
+
 /// Reason why the controller automatically fell back from the configured model.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FallbackNotice {
@@ -107,6 +136,7 @@ impl EngineState {
 /// Events emitted by the controller thread to UI, HUD, and tray observers.
 #[derive(Clone, Debug)]
 pub enum ControllerEvent {
+    InventoryUpdated(ModelInventory),
     StateChanged(EngineState),
     RecordingTick { elapsed_sec: f32, rms: f32 },
     PartialText(String),
@@ -818,6 +848,8 @@ impl Controller {
                     backend: None,
                     retired_gpu: None,
                     standby_cpu: None,
+                    inventory: ModelInventory::default(),
+                    refresh_pending: false,
                     runtime: None,
                     state: EngineState::Idle,
                     shared: shared_thr,
@@ -971,6 +1003,8 @@ struct Worker {
     retired_gpu: Option<(Box<dyn AsrBackend>, Instant)>,
     /// Optional preloaded TinyASR CPU backend for instant fallback on GPU errors.
     standby_cpu: Option<Box<dyn AsrBackend>>,
+    inventory: ModelInventory,
+    refresh_pending: bool,
     runtime: Option<OpenVinoRuntimePaths>,
     state: EngineState,
     shared: Arc<Mutex<SharedStatus>>,
@@ -998,6 +1032,10 @@ impl Worker {
             st.active_model = self.cfg.active_model.clone();
             st.history_len = self.history.len();
         }
+        log::info!("Engine state: {}", match &next {
+            EngineState::Error(_) => "error".to_string(),
+            _ => next.ipc_status(),
+        });
         self.emit(ControllerEvent::StateChanged(next));
     }
 
@@ -1009,7 +1047,43 @@ impl Worker {
     }
 
     fn initialize(&mut self) {
+        self.refresh_models();
+    }
+
+    fn refresh_models(&mut self) {
+        if self.active_capture.is_some() || self.pending_load.is_some() {
+            self.refresh_pending = true;
+            return;
+        }
+        self.refresh_pending = false;
+        let next = ModelInventory::scan(&self.cfg, &self.xdg);
+        let runtime_changed = next.runtime != self.inventory.runtime;
+        let vad_changed = next.shared_vad != self.inventory.shared_vad;
+        let current = self.backend.as_ref().map(|b| b.kind()).or_else(|| self.standby_model.clone());
+        let reload = current.as_ref().is_none_or(|kind| {
+            next.location(kind).is_none()
+                || next.location(kind) != self.inventory.location(kind)
+                || (model_needs_openvino(kind) && (runtime_changed || vad_changed))
+        });
+        if runtime_changed || vad_changed || next.models != self.inventory.models {
+            self.retired_gpu = None;
+            self.standby_cpu = None;
+        }
+        if vad_changed {
+            self.vad = None;
+        }
+        self.runtime = next.runtime.clone();
+        log::info!("Inventory refresh: runtime={} runnable={} reload={reload}",
+            self.runtime.is_some(), next.runnable().count());
+        self.inventory = next;
+        self.emit(ControllerEvent::InventoryUpdated(self.inventory.clone()));
         self.load_vad_if_present();
+        if !reload {
+            self.sync_standby_cpu();
+            return;
+        }
+        self.backend = None;
+        self.standby_model = None;
         let plan = resolve_startup_plan(&self.cfg, &self.xdg);
         self.runtime = plan.runtime.clone();
         if let Some(notice) = plan.fallback_notice {
@@ -1317,6 +1391,9 @@ impl Worker {
                     if !self.handle_command(cmd) {
                         break;
                     }
+                    if self.refresh_pending && self.active_capture.is_none() && self.pending_load.is_none() {
+                        self.refresh_models();
+                    }
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     self.maybe_retire_gpu();
@@ -1361,7 +1438,8 @@ impl Worker {
             }
             ControllerCommand::UpdateConfig(next_cfg) => {
                 let runtime_changed = next_cfg.custom_runtime_dir != self.cfg.custom_runtime_dir;
-                let models_changed = next_cfg.custom_models_dir != self.cfg.custom_models_dir;
+                let models_changed = next_cfg.custom_models_dir != self.cfg.custom_models_dir
+                    || next_cfg.custom_model_paths != self.cfg.custom_model_paths;
                 let switched_to_realtime =
                     next_cfg.transcription_mode == TranscriptionMode::RealTime
                         && self.cfg.transcription_mode != TranscriptionMode::RealTime;
@@ -1369,12 +1447,7 @@ impl Worker {
                 self.cfg = next_cfg;
                 self.last_activity = Instant::now();
                 if runtime_changed || models_changed {
-                    self.runtime =
-                        select_runtime(&self.cfg, &self.xdg).runtime;
-                }
-                if models_changed {
-                    self.vad = None;
-                    self.load_vad_if_present();
+                    self.refresh_models();
                 }
                 // Keep Real-Time mode hot in VRAM: immediately reload if currently in Standby.
                 if switched_to_realtime && self.backend.is_none() && self.active_capture.is_none() {
@@ -1394,11 +1467,7 @@ impl Worker {
                 }
                 self.emit(ControllerEvent::HistoryCleared);
             }
-            ControllerCommand::RefreshModels => {
-                self.load_vad_if_present();
-                self.runtime = select_runtime(&self.cfg, &self.xdg).runtime;
-                self.sync_standby_cpu();
-            }
+            ControllerCommand::RefreshModels => self.refresh_models(),
             ControllerCommand::ShowWindow => self.emit(ControllerEvent::ShowWindow),
             ControllerCommand::Quit => {
                 if let Some(active) = self.active_capture.take() {

@@ -420,3 +420,77 @@ fn full_app_cli_surface_and_i18n_phase3_completeness() {
         assert!(!s.contains("Фазе 3"), "leftover placeholder in RU: {s}");
     }
 }
+
+#[test]
+fn fresh_inventory_activates_cpu_or_gpu_in_either_install_order_and_recovers_on_reset() {
+    for order in ["cpu", "runtime-first", "model-first", "import"] {
+        let tmp = tempdir().unwrap();
+        let paths = setup_sandbox(tmp.path());
+        let models = tmp.path().join("uninstalled");
+        let runtime = tmp.path().join("unpacked");
+        fs::rename(&paths.models_dir, &models).unwrap();
+        fs::rename(&paths.runtime_dir_managed, &runtime).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut controller = Controller::spawn_with_hooks(
+            paths.clone(),
+            AppConfig::default(),
+            Dictionary::default(),
+            Box::new(|kind, _, _, _| Ok(Box::new(DummyBackend(kind.clone())))),
+            Box::new(FullSink(Default::default())),
+            false,
+            move |event| {
+                if let ControllerEvent::StateChanged(state) = event {
+                    tx.send(state).unwrap();
+                }
+            },
+        );
+        let next = || {
+            rx.recv_timeout(Duration::from_secs(2))
+                .unwrap_or_else(|_| panic!("missing transition for {order}"))
+        };
+        assert!(matches!(next(), EngineState::NoModel));
+        fs::create_dir(&paths.models_dir).unwrap();
+        let install_runtime = || {
+            fs::rename(&runtime, &paths.runtime_dir_managed).unwrap();
+            controller.send(ControllerCommand::RefreshModels);
+        };
+        let expected = if order == "cpu" || order == "import" {
+            if order == "cpu" {
+                fs::rename(models.join("tinyasr"), paths.models_dir.join("tinyasr")).unwrap();
+                controller.send(ControllerCommand::RefreshModels);
+            } else {
+                let mut cfg = AppConfig::default();
+                cfg.custom_model_paths
+                    .insert("tinyasr".into(), models.join("tinyasr"));
+                controller.send(ControllerCommand::UpdateConfig(cfg));
+            }
+            "tinyasr:en-ru-uk"
+        } else {
+            if order == "runtime-first" {
+                install_runtime();
+            }
+            let name = "gigaam-v3-e2e-rnnt-ov";
+            fs::rename(models.join(name), paths.models_dir.join(name)).unwrap();
+            controller.send(ControllerCommand::RefreshModels);
+            if order == "model-first" {
+                install_runtime();
+            }
+            "gigaam-v3"
+        };
+        let mut state = next();
+        while matches!(state, EngineState::NoModel) {
+            state = next();
+        }
+        assert!(
+            matches!(state,EngineState::LoadingModel(ref id) if id==expected),
+            "{state:?}"
+        );
+        assert!(matches!(next(),EngineState::Ready{model_id,..} if model_id==expected));
+        if order == "import" {
+            controller.send(ControllerCommand::UpdateConfig(AppConfig::default()));
+            assert!(matches!(next(), EngineState::NoModel));
+            assert_eq!(fs::read(models.join("tinyasr/en-ru-uk.tzf")).unwrap(), b"x");
+        }
+        controller.shutdown();
+    }
+}
