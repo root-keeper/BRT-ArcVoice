@@ -1,6 +1,6 @@
 # BRT™ ArcVoice v4 — System Architecture
 
-This document describes the technical architecture of **ArcVoice v4** (Linux Wayland, single Rust binary + GTK4/Relm4).
+This document describes the ArcVoice v4 design and the 4.1 implementation checkpoint. Consult [Section H](v4.1_features.md#section-h--410-execution-record) for verified behavior, known failures and pending release gates.
 
 ---
 
@@ -11,7 +11,7 @@ ArcVoice v4 is a **single compiled Rust binary** (`arc-voice`) with zero Python/
 - **Fast CLI/IPC early exit (before `gtk::init()`):**
   - Invoking `arc-voice --toggle`, `arc-voice --cancel`, `arc-voice --status`, or `arc-voice --show` (or via a `arc-voice-toggle` symlink) inspects `argv` before initializing GTK, sends a one-line command over `$XDG_RUNTIME_DIR/arc_voice.sock`, and exits in ~1 ms.
   - Invoking `arc-voice --precompile <model-id>` runs an isolated headless OpenVINO GPU shader compilation pass (used to isolate cold GPU shader compilation from the live GTK process).
-  - Invoking `arc-voice --gpu-worker <model-id>` runs an isolated binary-framed GPU inference subprocess (stdin/stdout IPC; FD 1 is duplicated before loading OpenVINO and redirected to stderr so driver prints cannot corrupt framing). Terminating the worker guarantees **100% GPU VRAM reclamation (`0.0 MiB`)**, working around OpenVINO GenAI / Intel compute-runtime retaining ~1 GiB inside the process after `ov_genai_whisper_pipeline_free()`.
+  - Invoking `arc-voice --gpu-worker <model-id>` runs an isolated binary-framed GPU inference subprocess (stdin/stdout IPC; FD 1 is duplicated before loading OpenVINO and redirected to stderr so driver prints cannot corrupt framing). Worker exit releases process-owned resources. Verify per-worker VRAM against the background baseline. Recovery after an unexpected exit is pending under AUD-008.
 - **Main UI thread (GTK4 + Relm4 + `libadwaita 1.5+`):**
   - Renders the main window, Model Manager, Replacement Dictionary editor, Transcript History, and `gtk4-layer-shell` floating HUD.
   - Never blocks on audio capture, model downloads, OpenVINO compilation, or ASR inference.
@@ -19,7 +19,7 @@ ArcVoice v4 is a **single compiled Rust binary** (`arc-voice`) with zero Python/
   - **IPC listener thread:** single-instance flock (`$XDG_RUNTIME_DIR/arc_voice.lock`) + Unix socket (`0o600`).
   - **Audio capture & VAD thread:** streams mono 16 kHz `f32` PCM from PipeWire (`pw-record`), computes live RMS for the HUD, runs Silero VAD for silence trimming / auto-stop / segmentation.
   - **Engine coordinator thread:** owns the active `Box<dyn AsrBackend>`, handles model loading/unloading, idle VRAM timer (Batch mode only), parallel load-while-recording, and inference execution.
-  - **Download manager tasks:** resumable HTTPS transfers (HTTP Range 200/206/416 recovery), SHA-256 verification, atomic publish, and Hugging Face catalog search.
+  - **Transfers** run on background threads. Model Manager still owns the job channel and cancellation state. App ownership and TinyASR transactions remain open under AUD-007 and AUD-009.
   - **System tray thread (`ksni`):** D-Bus `StatusNotifierItem` menu synced with application state.
 
 ---
@@ -45,17 +45,19 @@ ArcVoice v4 is a **single compiled Rust binary** (`arc-voice`) with zero Python/
 │   │   └── file_decode.rs      # System ffmpeg decoder -> 16 kHz mono f32 PCM
 │   ├── asr/
 │   │   ├── mod.rs              # AsrBackend trait, Capabilities, TranscriptChunk, ModelKind
-│   │   ├── gpu_worker.rs       # Isolated --gpu-worker subprocess proxy (100% VRAM reclamation)
+│   │   ├── gpu_worker.rs       # Isolated --gpu-worker subprocess proxy
 │   │   ├── live_window.rs      # Shared VAD + sliding-window LocalAgreement streaming adapter
 │   │   ├── tinyasr_backend.rs  # Native Rust TinyASR (batch + live Session + tinylid)
 │   │   ├── openvino_rt.rs      # On-demand OpenVINO C/C++ runtime discovery, dlopen & precompile
 │   │   ├── whisper_backend.rs  # openvino-genai WhisperPipeline (Large-v3 Turbo & Large-v3 + opt-in live)
 │   │   └── gigaam_backend.rs   # Core openvino GigaAM-v3 e2e_rnnt (HTK log-mel + cached RNN-T + SPM + opt-in live)
-│   ├── languages.rs            # 99-language Whisper native-script catalog + cross-language search
+│   ├── languages.rs            # 100-language Whisper native-script catalog + cross-language search
 │   ├── postprocess/
 │   │   └── dictionary.rs       # User replacement dictionary rules engine & JSON storage
 │   ├── store/
 │   │   ├── mod.rs              # Model & runtime manifest store, SHA-256 verify, atomic rename, repair
+│   │   ├── archive.rs          # Bounded archive extraction and sibling staging
+│   │   ├── http.rs             # Proxy and CA policy, interruptible network waits
 │   │   ├── downloader.rs       # Resumable HTTP Range downloader with cancellation
 │   │   └── hf_catalog.rs       # Dynamic Hugging Face search/listing for TinyASR language packs
 │   ├── wayland/
@@ -133,12 +135,13 @@ pub trait AsrBackend: Send {
 
 ## 4. On-Demand OpenVINO Runtime Loading (`runtime-linking`)
 
-Application packages never bundle OpenVINO `.so` binaries:
-1. Default runtime install path: `$XDG_DATA_HOME/arcvoice/runtime/openvino-<ver>/` (overridable via config or `ARCVOICE_RUNTIME_DIR` — e.g., `/home/fqu/.cache/...` on Snapper systems).
-2. The curated runtime archive (~38 MiB `.tar.zst` / ~47 MiB `.tar.gz`, SHA-256 verified) contains Core + GenAI C API + CPU/GPU plugins + Tokenizers + GGUF + TBB + `cache.json` + Intel Apache-2.0 `LICENSE` and `*-third-party-programs.txt` notices, with `RUNPATH=$ORIGIN` patched via `patchelf` on all `.so` files.
-3. Because `openvino` and `openvino-genai` compile with `features = ["runtime-linking"]`, ArcVoice starts cleanly even when OpenVINO is absent, automatically falling back to `TinyASR` on CPU.
-4. **Cold GPU shader compilation mitigation:** Phase 0 observed a single transient SIGSEGV when transitioning from cold `WhisperPipeline` shader compilation directly to `GigaAM` (`ov::Core`) in the same process, while warm switches succeeded (`EXIT_ALL=0`). To eliminate risk:
-   - Run first-time cold GPU compilation (when a model's `CACHE_DIR` is empty) either via a short-lived `arc-voice --precompile <model-id>` subprocess or disallow switching away during cold compile, and stress-test repeated warm GPU switches in Phase 1.
+Application packages exclude the OpenVINO runtime. The current GUI targets the [pinned Intel archive](MODEL_SOURCE.md#6-on-demand-openvino-genai-cc-runtime) and stores it in `$XDG_DATA_HOME/arcvoice/runtime/`, or the root specified by `ARCVOICE_RUNTIME_DIR`. A saved local runtime selection affects discovery. Choosing a custom model storage root does not yet move runtime downloads. Compact-first installation and stale selection recovery remain open.
+
+- `openvino_rt.rs` accepts direct libraries, `lib/` and Intel's `runtime/lib/intel64/` with separate TBB. Search is limited to two wrapper levels and 32 candidates. Directory lists above 128 wrapper entries or 256 library entries are rejected for fallback scans. Explicit roots can be symlinks. Discovered child directories cannot be links or staging directories.
+- Discovery checks local x86-64 ELF shared objects and required dependencies. Loading preloads dependencies with `RTLD_NOW | RTLD_GLOBAL` for Intel archives without RUNPATH. Explicit `openvino_sys::library::load_from` and `openvino_genai::load_from` select the C APIs without modifying process environment variables. A loaded process uses a single runtime. Use fresh workers when changing runtime.
+- `store/http.rs` shares reqwest, native certificate roots and proxy handling across catalog and artifact requests. Artifact requests poll a cancellation flag while waiting for the network. The catalog caller does not expose cancellation. `downloader.rs` checks pinned file lengths, accepts exact ranges, restarts on full responses and retries once without Range on 416. Publication still requires caller digest checks. See [HTTP range semantics](https://www.rfc-editor.org/rfc/rfc9110.html#section-14.4) and [native root configuration](https://docs.rs/rustls-native-certs/latest/rustls_native_certs/).
+- `store/archive.rs` extracts inside a private sibling directory, defers links until regular files exist and publishes by rename. Existing matching contents can be reused. Conflicting data is preserved. The generic wrapper keeps the archive prefix. The installer still needs to pass its cancellation flag and validate the chosen layout before publication.
+- Startup may select a valid TinyASR CPU pack when OpenVINO is absent. Post-install activation from NoModel and recovery after worker loss still need work. Separate `--precompile` and `--gpu-worker` processes isolate cold compilation and GPU ownership.
 
 ---
 
@@ -152,10 +155,10 @@ Application packages never bundle OpenVINO `.so` binaries:
   4. On `cancel`: kill `pw-record`, discard PCM buffer, no inference, clipboard untouched.
 - **Model-switch debounce & delayed GPU unload:**
   - UI model selection applies a **`1.5 s` debounce** so rapid dropdown browsing does not trigger thrashing loads.
-  - Switching from a GPU model to CPU `TinyASR` retains the retired `--gpu-worker` for a **`12 s` grace period** (instant `0 ms` reuse if switched back; otherwise the child exits and VRAM drops to `0.0 MiB`).
+  - Switching from a GPU model to CPU `TinyASR` retains the retired `--gpu-worker` for a **`12 s` grace period** (reuse on a quick switch back, otherwise the child exits).
   - Switching directly to a *different* GPU model terminates the previous `--gpu-worker` **immediately** before spawning the next one so two GPU workers never coexist in VRAM.
 - **Optional hot-standby CPU fallback (`keep_tinyasr_preloaded`):**
-  - Off by default; when enabled, keeps `TinyASR` preloaded in RAM (**~75–130 MiB peak RSS** measured on `en-ru-uk`) alongside the active GPU model so GPU load or inference failures fall back instantaneously to CPU with a UI banner notice.
+  - Off by default; when enabled, keeps `TinyASR` preloaded in RAM (**~75–130 MiB peak RSS** measured on `en-ru-uk`) alongside the active GPU model for CPU fallback on supported failure paths. See AUD-008 for outstanding worker supervision.
 - **Real-Time Mode (`TinyASR` native; `Whisper Turbo` & `GigaAM-v3` opt-in experimental):**
   1. Idle VRAM auto-unload and Silero VAD auto-stop on pause are **disabled** while Real-Time mode is active (continuous dictation; always-on listening refinements tracked in [docs/v4.1_features.md](v4.1_features.md)).
   2. At session start, save the user's current clipboard once (if text & within size limit).

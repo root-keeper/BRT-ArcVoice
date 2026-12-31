@@ -8,13 +8,13 @@ This file defines mandatory rules, architectural invariants, and navigation poin
 
 | Document | Purpose |
 | --- | --- |
-| [docs/HANDOFF.md](docs/HANDOFF.md) | Current state, exact local paths, pending owner actions, and next step to resume work |
+| [docs/HANDOFF.md](docs/HANDOFF.md) | Start here for the 4.1.0 checkpoint, local setup, evidence and next action |
 | [docs/v4_features.md](docs/v4_features.md) | Canonical v4 feature requirements, confirmed scope, explicit exclusions, and Phase 0 benchmark results |
-| [docs/v4.1_features.md](docs/v4.1_features.md) | Planned minor-release v4.1 backlog (always-on Real-Time listening, Whisper Large-v3 live, Parakeet TDT) |
+| [docs/v4.1_features.md](docs/v4.1_features.md) | Original backlog and independent audit, current status in Section H, mandatory gates in Sections F–G |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | v4 Rust + GTK4/Relm4 system design, traits, dataflows, Wayland/HUD/runtime loading, and XDG layout |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | Phased execution plan (Phase 0–4 + Post-v4 backlog) with acceptance criteria and tracked tech debt |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Eight-stage 4.1 stabilization, development and acceptance plan |
 | [docs/MODEL_SOURCE.md](docs/MODEL_SOURCE.md) | Model provenance, Hugging Face links, pinned revisions, licenses, SHA-256 digests, and OpenVINO runtime URLs |
-| [docs/LICENSE_AUDIT.md](docs/LICENSE_AUDIT.md) | GPL-3.0-or-later license audit, third-party compatibility rules, and icon provenance |
+| [docs/LICENSE_AUDIT.md](docs/LICENSE_AUDIT.md) | Historical v3 license review, icon provenance and outstanding 4.1 notice checks |
 
 ---
 
@@ -31,15 +31,17 @@ This file defines mandatory rules, architectural invariants, and navigation poin
 - **Target hardware:** Intel Arc GPU (OpenVINO) + x86-64 CPU fallback (Telegram TinyASR). Do **not** propose or implement NVIDIA CUDA or AMD ROCm backends (untestable by the owner).
 
 ### 2.3 Git & Migration Policy
-- Work **locally on the current branch (`main`)** — **NEVER run `git push`** unless explicitly instructed by the project owner.
+- Continue locally on the existing `release/v4.1.0` branch in this checkout. Do not create another branch or worktree. Keep small local commits and record progress in Section H, HANDOFF and ROADMAP. No pushes, merges into main, protection changes, history rewrites or release publication.
+- Follow the owner mandate and safety boundaries in `docs/HANDOFF.md`. Do not capture the physical microphone, change the host or replace its installed package. Use local Podman for release builds. Owner acceptance remains mandatory.
+- The owner permits proportionate improvements with demonstrable product value. Resolve first-launch blockers and pass automated baseline workflows before implementing the four features. Preserve the historical audit.
 - Do **not** delete or modify archived code in `legacy/` or `legacy/v3/`. Write all new v4 Rust code outside `legacy/`.
 - Keep `GEMINI.md` untracked (it is in `.gitignore`).
 
 ### 2.4 Snapper / Btrfs Host Storage Rules (Owner Machine)
 On the owner's Debian 14 host, `/home` is snapshotted by Btrfs/Snapper, while `/home/fqu/AI-Models` and `/home/fqu/.cache` are excluded subvolumes:
 - **NEVER** store downloaded models, OpenVINO C++ runtimes, Hugging Face caches, Python export venvs, or heavy Cargo build caches under `~/.local/` or inside the Git checkout during development/testing.
-- Store models strictly under `/home/fqu/AI-Models/speech/`.
-- Store OpenVINO test runtimes, shader caches, temp venvs, and spike build artifacts strictly under `/home/fqu/.cache/`.
+- Existing `~/AI-Models/speech/` files are read-only. Keep all new weights, language packs, ASR assets, downloads and partials, diagnostic OpenVINO downloads and model-bearing test profiles under `~/AI-Models/arcvoice-v4.1-dev/` on the owner host.
+- Keep Cargo targets, shader caches, temporary virtual environments, build artifacts and local tooling under `~/.cache/`. See the handoff for the isolated session environment. Never hardcode these host paths in shipped code or general tests.
 
 ### 2.5 Licensing & Packaging Compliance
 - First-party code and icons (`assets/icon_*.png`) are licensed under **`GPL-3.0-or-later`**.
@@ -72,7 +74,7 @@ ArcVoice v4 is structured so new engines or languages can be added without refac
 2. **Implement `AsrBackend`** in a new module `src/asr/<model>_backend.rs`:
    - Implement `kind()`, `capabilities()`, `supported_languages()`, `transcribe_batch()`, and optionally `start_stream()` (reusing `src/asr/live_window.rs` for batch-oriented engines).
 3. **Wire GPU isolation (if OpenVINO/GPU-based)** in `src/asr/gpu_worker.rs` and `src/controller.rs`:
-   - Handle the new `ModelKind` inside `run_gpu_worker_main()` so exiting the subprocess reclaims 100% of GPU VRAM (`0.0 MiB`).
+   - Handle the new `ModelKind` inside `run_gpu_worker_main()` and verify resource release on exit with per-worker measurements and a device baseline.
 4. **Add languages to the searchable catalog** in `src/languages.rs`:
    - Add missing `LanguageEntry` items (native script `native`, `en`, `ru`, ISO `code`, `aliases`) and extend `languages_for_model()` so the search popover automatically filters to the new model's languages.
 5. **Add download manifest & UI metadata**:

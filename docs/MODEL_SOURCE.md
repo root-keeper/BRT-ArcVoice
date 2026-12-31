@@ -14,7 +14,7 @@ This document tracks all upstream repositories, pinned revisions, licenses, down
 | **Whisper Large-v3 (FP16)** *(Max accuracy)* | Intel Arc GPU | No (Batch only) | `~3.0 GiB` | `Apache-2.0` | [OpenVINO/whisper-large-v3-fp16-ov](https://huggingface.co/OpenVINO/whisper-large-v3-fp16-ov) |
 | **GigaAM-v3 E2E (`e2e_rnnt`, FP16 IR)** | Intel Arc GPU / CPU | Experimental (opt-in) | `428 MiB` | `MIT` | [FqU/GigaAM-v3-E2E-RNNT-OpenVINO-FP16](https://huggingface.co/FqU/GigaAM-v3-E2E-RNNT-OpenVINO-FP16) (from [ai-sage/GigaAM-v3](https://huggingface.co/ai-sage/GigaAM-v3/tree/e2e_rnnt)) |
 | **Telegram TinyASR** (38 independent packs, 75 langs) | CPU (Rust SIMD) | **Native (first-class)** | `~30–38 MiB` / pack | `Apache-2.0` (VAD: `MIT`) | [TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) |
-| **OpenVINO GenAI C/C++ Runtime** (`2026.5.1.0`) | Intel Arc GPU / CPU | — | `38–47 MiB` trimmed (`137 MiB` official) | `Apache-2.0` | [Intel Archive](https://storage.openvinotoolkit.org/repositories/openvino_genai/packages/2026.5.1/linux/openvino_genai_ubuntu24_2026.5.1.0_x86_64.tar.gz) / dedicated GitHub Release *(planned)* |
+| **OpenVINO GenAI C/C++ Runtime** (`2026.5.1.0`) | Intel Arc GPU / CPU | — | `33.4–45.7 MiB` compact (`136.2 MiB` official) | `Apache-2.0` | [Intel Archive](https://storage.openvinotoolkit.org/repositories/openvino_genai/packages/2026.5.1/linux/openvino_genai_ubuntu24_2026.5.1.0_x86_64.tar.gz) / [v4.0.0 runtime assets](https://github.com/root-keeper/BRT-ArcVoice/releases/tag/v4.0.0) |
 
 ---
 
@@ -37,7 +37,7 @@ This document tracks all upstream repositories, pinned revisions, licenses, down
 - **Upstream base:** [openai/whisper-large-v3](https://huggingface.co/openai/whisper-large-v3)
 - **License:** `Apache-2.0` (per Hugging Face model card)
 - **Engine:** `openvino-genai` Rust crate (`WhisperPipeline::with_properties`, identical code path to Turbo)
-- **Notes:** 32 decoder layers vs. 4 in Turbo — slower and larger, intended as an optional higher-accuracy batch model. Pin exact file SHA-256 manifest in Phase 1 before enabling remote download.
+- **Notes:** 32 decoder layers vs. 4 in Turbo — slower and larger, intended as an optional higher-accuracy batch model. The snapshot in `src/store/mod.rs` uses SHA-256 and Git blob IDs. Full-model hardware acceptance remains open.
 
 ---
 
@@ -90,22 +90,26 @@ This document tracks all upstream repositories, pinned revisions, licenses, down
 
 ---
 
+**4.1 checkpoint.** The pinned tree contained 38 packs plus three support files. The UI catalog and current download base still reference `main`. AUD-005/009 require pinned metadata for first-run setup and mandatory digest validation for all installs.
+
 ## 6. On-Demand OpenVINO GenAI C/C++ Runtime
+
+The 4.1 development branch currently selects only the official Intel archive for automatic download. On 2026-12-31 both Intel and compact Zstandard HTTP lengths matched the local files. Local SHA-256 values were independently recomputed for all three archives. Both the Intel and compact Zstandard files passed extraction, API loading and GPU enumeration. The compact archive listed 54 members with 151,102,119 payload bytes. The GUI installation gate and new inference benchmarks are outstanding. The performance figures below are historical v4.0 results.
 
 - **Official Intel archive (verified 2026-12-30):**
   - URL: `https://storage.openvinotoolkit.org/repositories/openvino_genai/packages/2026.5.1/linux/openvino_genai_ubuntu24_2026.5.1.0_x86_64.tar.gz`
-  - Size: `137 MiB` (`394 MiB` extracted)
+  - Exact compressed size `142,799,953` bytes. The local archive listed 1,538 members with 409,256,297 bytes of payload before filesystem overhead.
   - SHA-256: `82448ac2dd1f89af7e69eb53885ef176ca3aae59e2c23d875fa23271116577b3`
   - License: `Apache-2.0` (must keep `docs/licensing/LICENSE*` and `*-third-party-programs.txt`)
 - **Verified trimmed GitHub Release asset (Phase 4, built 2026-12-30):**
   - Strips the 149 MiB NPU compiler and unused PyTorch/TF/Paddle/ONNX frontends; patches `RUNPATH=$ORIGIN` on every `.so` via `patchelf` so `dlopen` works cleanly without `LD_LIBRARY_PATH`; preserves all 14 Intel licensing & third-party notices under `licenses/`.
-  - `openvino-genai-2026.5.1.0-linux-x86_64-trimmed.tar.zst`: **`33.4 MiB`** (`SHA-256`: `10d23780063520276a7e3a68c99d1b53a0482743f7f7ad1c3c09ed05e60b3c6b`)
-  - `openvino-genai-2026.5.1.0-linux-x86_64-trimmed.tar.gz`: **`46 MiB`** (`SHA-256`: `b0af27a3e0164d9eac8da527d4eedc9e70bbd21772a3b278633ee89c9cf7533c`)
+  - `openvino-genai-2026.5.1.0-linux-x86_64-trimmed.tar.zst`: **`35,013,106 bytes`** (`SHA-256`: `10d23780063520276a7e3a68c99d1b53a0482743f7f7ad1c3c09ed05e60b3c6b`)
+  - `openvino-genai-2026.5.1.0-linux-x86_64-trimmed.tar.gz`: **`47,909,724 bytes`** (`SHA-256`: `b0af27a3e0164d9eac8da527d4eedc9e70bbd21772a3b278633ee89c9cf7533c`)
   - Verified live on Intel Arc B580 with `LD_LIBRARY_PATH` unset (`whisper-turbo` RTF `0.0427`, `gigaam-v3` RTF `0.0212`).
 
 ---
 
 ## 7. Future Backlog & Legacy Models
 
-- **Post-v4 backlog — NVIDIA Parakeet TDT 0.6B v3:** [nvidia/parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (`CC-BY-4.0` — verify license compatibility before integration; community ONNX/OpenVINO ports exist, `AsrBackend` trait reserves an extension slot for its TDT decoder).
+- **4.1 backlog — NVIDIA Parakeet TDT 0.6B v3:** [nvidia/parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (`CC-BY-4.0` — verify license compatibility before integration; community ONNX/OpenVINO ports exist, `AsrBackend` trait reserves an extension slot for its TDT decoder).
 - **Archived v3 legacy — Qwen3-ASR 1.7B:** removed from v4; v3 provenance (`FqU/Qwen3-ASR-1.7B-OpenVINO-FP16-INT8` at `a99850c0b1778aa3bc8172d389f17ad4a22a9fef` and `circulus/Qwen3-ASR-1.7B-int8-ov` at `142e38bf26ca521dd361e833ce3d1d670cfdbae1`, Apache-2.0) is archived in `legacy/v3/src/snapshots.json`.
