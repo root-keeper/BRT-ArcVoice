@@ -55,6 +55,19 @@ fn entries(dir: &Path) -> Result<Vec<Entry>> {
     Ok(files)
 }
 
+struct DirectoryLock(File);
+
+impl Drop for DirectoryLock {
+    fn drop(&mut self) {
+        // A concurrent helper fork can retain a duplicate until exec. Closing
+        // our handle alone would leave the next cache operation spuriously busy.
+        // SAFETY: this guard still owns the locked descriptor.
+        unsafe {
+            libc::flock(self.0.as_raw_fd(), libc::LOCK_UN);
+        }
+    }
+}
+
 fn lock(dir: &File, exclusive: bool) -> io::Result<()> {
     let op = if exclusive {
         libc::LOCK_EX
@@ -83,7 +96,7 @@ fn open_dir(path: &Path) -> Result<File> {
 
 /// A shared lease must be the last field of the engine, after all plugin objects.
 pub(super) struct Lease {
-    dir: File,
+    dir: DirectoryLock,
     path: PathBuf,
     limit: Option<(usize, usize)>,
 }
@@ -93,7 +106,8 @@ impl Lease {
         crate::store::managed_folder(path)?;
         let dir = open_dir(path)?;
         lock(&dir, false).context("GPU cache maintenance in progress")?;
-        ensure!(dir.metadata()?.nlink() > 0, "GPU cache directory removed");
+        let dir = DirectoryLock(dir);
+        ensure!(dir.0.metadata()?.nlink() > 0, "GPU cache directory removed");
         let managed = path.file_name().is_some_and(|n| n == kind.id().as_str());
         // Unknown files always belong to the user. Reject links matching any
         // plugin output name before OpenVINO gets a chance to write to them.
@@ -115,7 +129,7 @@ impl Drop for Lease {
         let Some((blobs, kernels)) = self.limit else {
             return;
         };
-        if lock(&self.dir, true).is_err() {
+        if lock(&self.dir.0, true).is_err() {
             return;
         }
         let Ok(mut files) = entries(&self.path) else {
@@ -145,10 +159,10 @@ impl Drop for Lease {
 }
 
 /// Return None for a cache which is still in use.
-fn idle(path: &Path) -> Result<Option<File>> {
+fn idle(path: &Path) -> Result<Option<DirectoryLock>> {
     let dir = open_dir(path)?;
     match lock(&dir, true) {
-        Ok(()) => Ok(Some(dir)),
+        Ok(()) => Ok(Some(DirectoryLock(dir))),
         Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(None),
         Err(e) => Err(e.into()),
     }
@@ -245,6 +259,21 @@ mod tests {
         clear_inactive(root.path()).unwrap();
         assert!(entries(&dir).unwrap().is_empty());
         assert_eq!(fs::read(dir.join("notes")).unwrap(), b"keep");
+    }
+
+    #[test]
+    fn dropping_a_cache_lock_releases_it_even_if_a_child_inherited_the_descriptor() {
+        let root = tempfile::tempdir().unwrap();
+        let kind = ModelKind::GigaAmV3E2eRnnt;
+        let path = root.path().join(kind.id());
+        let lease = Lease::acquire(&path, &kind).unwrap();
+        // dup and fork both retain the same open file description until exec.
+        let _child_lease = lease.dir.0.try_clone().unwrap();
+        drop(lease);
+        let lock = idle(&path).unwrap().expect("lease still held");
+        let _child_cleanup = lock.0.try_clone().unwrap();
+        drop(lock);
+        assert!(clear(root.path(), &kind).unwrap());
     }
 
     #[test]
