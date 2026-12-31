@@ -2,7 +2,7 @@
 
 **Development resumed · 2026-12-31 · Stage 2 IN PROGRESS · Release blocked**
 
-`0087fe9` Whisper Turbo silence and quiet-speech tests passed on B580 in Batch and Live with and without VAD. The first GigaAM cold regression reproduced 316 files. Offline suite `silent-guard-suite.log` passed 94 tests with 21 ignored. Next step — Integrate and verify the mask-aware GigaAM encoder trial, then add managed cache leases and cleanup.
+`96aefe5` GigaAM-v3 preserved the reference in Batch and Live (case-insensitive Live comparison). A clean B580 run measured 0.3561 cold and 0.2136 warm Live RTF. Worker exit retained 20 files. Offline suite `cold-mask-suite.log` passed 96 tests with 22 ignored. Next step — Expose inactive GPU cache cleanup in Models, verify deletion and reload, then bound streaming memory.
 
 [Resume instructions](HANDOFF.md) · [Current defect and feature register](v4.1_features.md#section-h--410-execution-record) · [Original release gates](v4.1_features.md#section-g-sequential-v410-stabilization-plan--mandatory-release-gates)
 

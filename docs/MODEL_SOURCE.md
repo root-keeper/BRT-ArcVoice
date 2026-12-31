@@ -68,6 +68,10 @@ This document tracks all upstream repositories, pinned revisions, licenses, down
 
 ---
 
+### Runtime adaptation of the GigaAM encoder
+
+The original single-item export uses a scalar additive zero in the fourth input of every attention layer. The provided length input masks the convolution blocks. Padding speech features alone would still allow attention to use padded keys. For the exact encoder XML hash above, ArcVoice connects the existing boolean valid-position tensor (node 203) to the fourth input of all sixteen attention layers. The resulting in-memory IR uses a batch of one, a bounded dynamic time axis and actual unpadded frame lengths. The original XML, weights and tokenizer remain read-only. Unrecognized or differently exported graphs keep the exact unpadded path. This adapter does not provide persistent encoder state across chunks.
+
 ## 5. Telegram TinyASR (CPU Primary & Automatic CPU Fallback)
 
 - **Model repository:** [TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR)
@@ -76,7 +80,7 @@ This document tracks all upstream repositories, pinned revisions, licenses, down
 - **Library source:** [dkaraush/tinyasr](https://github.com/dkaraush/tinyasr) (vendored pure-Rust `src/` at commit `c2e03f2`, API v10, `Apache-2.0`, ~764 KB without `models/`).
 - **Independent per-pack downloads:** All 38 language packs (`models/*.tzf.gz`) are **fully independent** — users download only the language pack(s) they want plus the small shared support files (`silero_vad.onnx.gz`, optional `tinylid.bin.gz`, optional `tinypar.tpar.gz`).
 - **Hugging Face API catalog endpoint** (used for in-app language search):
-  - `https://huggingface.co/api/models/TelegramMessenger/TinyASR/tree/main/models`
+  - `https://huggingface.co/api/models/TelegramMessenger/TinyASR/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models`
 - **Direct file download URL pattern:**
   - `https://huggingface.co/TelegramMessenger/TinyASR/resolve/<rev>/models/<filename>`
 - **Verified baseline pack (`en-ru-uk` + shared components, local copy at `/home/fqu/AI-Models/speech/tinyasr/`):**
@@ -90,7 +94,7 @@ This document tracks all upstream repositories, pinned revisions, licenses, down
 
 ---
 
-**4.1 checkpoint.** The pinned tree contained 38 packs plus three support files. The UI catalog and current download base still reference `main`. AUD-005/009 require pinned metadata for first-run setup and mandatory digest validation for all installs.
+**4.1 checkpoint.** The pinned tree contained 38 packs plus three support files. The application pins the catalog, file URLs and default pack to the checked revision. It requires SHA-256 digests and verifies the shared components before exposing a new pack.
 
 ## 6. On-Demand OpenVINO GenAI C/C++ Runtime
 
