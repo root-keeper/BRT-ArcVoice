@@ -5,12 +5,10 @@
 
 use anyhow::{Context, Result};
 use std::fs::{self, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, Seek, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
-
-const CHUNK_SIZE: usize = 1024 * 1024; // 1 MiB
+use std::time::Instant;
 
 /// Live transfer progress update.
 #[derive(Clone, Copy, Debug)]
@@ -42,14 +40,7 @@ pub fn available_disk_bytes(dir: &Path) -> Result<u64> {
     Ok(stat.f_bavail * stat.f_frsize)
 }
 
-/// Download `url` into `target` with resume support (`Range: bytes=<offset>-`).
-///
-/// Handles:
-/// - HTTP `200 OK` (full restart, validates `Content-Length` if provided and uncompressed)
-/// - HTTP `206 Partial Content` (validates `Content-Range` start/end/total)
-/// - HTTP `416 Range Not Satisfiable` (auto-deletes partial file and retries from byte 0)
-/// - Oversized partials (auto-truncated to 0 and restarted)
-/// - Cooperative cancellation via `cancel`
+/// Download a pinned file. The caller verifies the digest before publication.
 pub fn download_file_resumable<F>(
     url: &str,
     target: &Path,
@@ -60,185 +51,128 @@ pub fn download_file_resumable<F>(
 where
     F: FnMut(DownloadProgress),
 {
-    if cancel.load(Ordering::Acquire) {
-        anyhow::bail!("download cancelled");
-    }
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 
-    if let Some(parent) = target.parent() {
-        fs::create_dir_all(parent)
-            .with_context(|| format!("create download parent {}", parent.display()))?;
-    }
-
-    let mut offset = if target.is_file() && !target.is_symlink() {
-        let len = target.metadata()?.len();
-        if len > expected_size {
-            let _ = fs::remove_file(target);
-            0
-        } else {
-            len
+    anyhow::ensure!(expected_size > 0, "missing expected download size");
+    anyhow::ensure!(!cancel.load(Ordering::Acquire), "download cancelled");
+    let parent = target.parent().context("missing download directory")?;
+    fs::create_dir_all(parent)?;
+    let len = match target.symlink_metadata() {
+        Ok(meta) => {
+            anyhow::ensure!(
+                meta.is_file() && meta.nlink() == 1,
+                "unsafe download target"
+            );
+            meta.len()
         }
-    } else if target.exists() {
-        anyhow::bail!("unsafe download target: {}", target.display());
-    } else {
-        0
+        Err(e) if e.kind() == io::ErrorKind::NotFound => 0,
+        Err(e) => return Err(e.into()),
     };
-
-    if offset == expected_size && expected_size > 0 {
+    let mut offset = if len <= expected_size { len } else { 0 };
+    if offset == expected_size {
         on_progress(DownloadProgress {
-            bytes_done: expected_size,
+            bytes_done: offset,
             total_bytes: expected_size,
             speed_mib_s: 0.0,
         });
+        anyhow::ensure!(!cancel.load(Ordering::Acquire), "download cancelled");
         return Ok(());
     }
 
-    let remaining = expected_size.saturating_sub(offset);
-    let free = available_disk_bytes(target.parent().unwrap_or_else(|| Path::new("/")))?;
-    let required = remaining.saturating_add(4096);
-    if free < required {
-        anyhow::bail!(
-            "insufficient disk space: need {:.1} MiB, available {:.1} MiB",
-            required as f64 / 1_048_576.0,
-            free as f64 / 1_048_576.0
-        );
-    }
+    let free = available_disk_bytes(parent)?;
+    let required = (expected_size - offset).saturating_add(4096);
+    anyhow::ensure!(
+        free >= required,
+        "insufficient disk space: need {:.1} MiB, available {:.1} MiB",
+        required as f64 / 1_048_576.0,
+        free as f64 / 1_048_576.0
+    );
 
-    let agent = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(20))
-        .timeout_read(Duration::from_secs(30))
-        .build();
-
-    let mut retried_416 = false;
-    let started = Instant::now();
-    let mut received_this_call = 0u64;
-
-    loop {
-        if cancel.load(Ordering::Acquire) {
-            anyhow::bail!("download cancelled");
+    super::http::run(cancel, async {
+        let started = Instant::now();
+        let mut resp = super::http::get(url, offset).await?;
+        if resp.status().as_u16() == 416 && offset > 0 {
+            offset = 0;
+            anyhow::ensure!(!cancel.load(Ordering::Acquire), "download cancelled");
+            resp = super::http::get(url, 0).await?;
         }
-
-        let mut req = agent.get(url);
-        if offset > 0 {
-            req = req.set("Range", &format!("bytes={offset}-"));
-        }
-
-        let resp = match req.call() {
-            Ok(r) => r,
-            Err(ureq::Error::Status(416, _)) if offset > 0 && !retried_416 => {
-                retried_416 = true;
-                let _ = fs::remove_file(target);
-                offset = 0;
-                continue;
-            }
-            Err(ureq::Error::Status(code, _)) => {
-                anyhow::bail!("HTTP error {code} while downloading {url}");
-            }
-            Err(ureq::Error::Transport(t)) => {
-                anyhow::bail!("network error while downloading {url}: {t}");
-            }
-        };
-
-        let status = resp.status();
-        match status {
-            200 => {
-                check_content_length(&resp, expected_size)?;
-                offset = 0;
-            }
+        match resp.status().as_u16() {
+            200 => offset = 0,
             206 => {
                 let cr = resp
-                    .header("Content-Range")
-                    .context("HTTP 206 response missing Content-Range")?;
-                validate_content_range(cr, offset, expected_size)?;
-                if let Some(cl) = content_length_identity(&resp)? {
-                    // Content-Range already validated; Content-Length must cover the slice.
-                    if let Some((start, end, _)) = parse_content_range(cr) {
-                        anyhow::ensure!(
-                            cl == end - start + 1,
-                            "Content-Length mismatch for 206 slice: {cl} != {}",
-                            end - start + 1
-                        );
-                    }
-                }
+                    .headers()
+                    .get("Content-Range")
+                    .context("missing Content-Range")?
+                    .to_str()?;
+                let (start, end, total) =
+                    parse_content_range(cr).context("invalid Content-Range")?;
+                anyhow::ensure!(
+                    start == offset && end == expected_size - 1 && total == Some(expected_size),
+                    "Content-Range differs from the requested pinned range"
+                );
             }
-            other => anyhow::bail!("unexpected HTTP status {other} for {url}"),
+            status => anyhow::bail!("HTTP error {status} while downloading"),
+        }
+        if let Some(encoding) = resp.headers().get("Content-Encoding") {
+            anyhow::ensure!(
+                encoding.to_str()?.eq_ignore_ascii_case("identity"),
+                "unexpected content encoding"
+            );
+        }
+        if let Some(length) = resp.headers().get("Content-Length") {
+            anyhow::ensure!(
+                length.to_str()?.parse::<u64>()? == expected_size - offset,
+                "unexpected Content-Length"
+            );
         }
 
-        let mut file = if offset > 0 {
-            OpenOptions::new().create(true).append(true).open(target)?
+        anyhow::ensure!(!cancel.load(Ordering::Acquire), "download cancelled");
+        let mut file = OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(target)?;
+        let meta = file.metadata()?;
+        anyhow::ensure!(
+            meta.is_file() && meta.nlink() == 1 && meta.len() == len,
+            "download target changed"
+        );
+        if offset == 0 {
+            file.set_len(0)?;
         } else {
-            OpenOptions::new()
-                .create(true)
-                .truncate(true)
-                .write(true)
-                .open(target)?
-        };
-
-        let mut reader = resp.into_reader();
-        let mut buf = vec![0u8; CHUNK_SIZE];
-        loop {
-            if cancel.load(Ordering::Acquire) {
-                anyhow::bail!("download cancelled");
-            }
-            let n = reader.read(&mut buf).context("read response chunk")?;
-            if n == 0 {
-                break;
-            }
-            if cancel.load(Ordering::Acquire) {
-                anyhow::bail!("download cancelled");
-            }
-            offset = offset.saturating_add(n as u64);
-            if expected_size > 0 && offset > expected_size {
-                drop(file);
-                let _ = fs::remove_file(target);
-                anyhow::bail!("download exceeded expected size ({offset} > {expected_size})");
-            }
-            file.write_all(&buf[..n]).context("write download chunk")?;
-            received_this_call = received_this_call.saturating_add(n as u64);
-            let elapsed = started.elapsed().as_secs_f64().max(1e-6);
-            let speed_mib_s = (received_this_call as f64 / 1_048_576.0) / elapsed;
+            file.seek(io::SeekFrom::Start(offset))?;
+        }
+        let start = offset;
+        while let Some(bytes) = resp
+            .chunk()
+            .await
+            .map_err(|e| e.without_url())
+            .context("read response chunk")?
+        {
+            anyhow::ensure!(!cancel.load(Ordering::Acquire), "download cancelled");
+            anyhow::ensure!(
+                bytes.len() as u64 <= expected_size - offset,
+                "download exceeded expected size"
+            );
+            file.write_all(&bytes).context("write download chunk")?;
+            offset += bytes.len() as u64;
             on_progress(DownloadProgress {
                 bytes_done: offset,
                 total_bytes: expected_size,
-                speed_mib_s,
+                speed_mib_s: (offset - start) as f64
+                    / 1_048_576.0
+                    / started.elapsed().as_secs_f64().max(1e-6),
             });
         }
         file.flush()?;
-
-        if expected_size > 0 && offset < expected_size {
-            anyhow::bail!("incomplete download ({offset}/{expected_size} bytes)");
-        }
-        return Ok(());
-    }
-}
-
-fn content_length_identity(resp: &ureq::Response) -> Result<Option<u64>> {
-    if let Some(enc) = resp.header("Content-Encoding") {
-        let lower = enc.trim().to_ascii_lowercase();
-        if !lower.is_empty() && lower != "identity" {
-            return Ok(None);
-        }
-    }
-    let Some(raw) = resp.header("Content-Length") else {
-        return Ok(None);
-    };
-    let parsed = raw
-        .trim()
-        .parse::<u64>()
-        .with_context(|| format!("invalid Content-Length: {raw:?}"))?;
-    Ok(Some(parsed))
-}
-
-fn check_content_length(resp: &ureq::Response, expected_size: u64) -> Result<()> {
-    if expected_size == 0 {
-        return Ok(());
-    }
-    if let Some(len) = content_length_identity(resp)? {
         anyhow::ensure!(
-            len == expected_size,
-            "unexpected Content-Length: {len} != {expected_size}"
+            offset == expected_size,
+            "incomplete download ({offset}/{expected_size} bytes)"
         );
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
 /// Parse `bytes <start>-<end>/<total|*>`.
@@ -254,17 +188,4 @@ pub fn parse_content_range(raw: &str) -> Option<(u64, u64, Option<u64>)> {
         Some(total_part.parse::<u64>().ok()?)
     };
     Some((start, end, total))
-}
-
-fn validate_content_range(raw: &str, offset: u64, expected_size: u64) -> Result<()> {
-    let (start, end, total) =
-        parse_content_range(raw).with_context(|| format!("invalid Content-Range: {raw:?}"))?;
-    anyhow::ensure!(start == offset && end >= start, "invalid Content-Range bounds: {raw}");
-    if expected_size > 0 {
-        anyhow::ensure!(end < expected_size, "Content-Range end out of bounds: {raw}");
-        if let Some(t) = total {
-            anyhow::ensure!(t == expected_size, "Content-Range total mismatch: {raw}");
-        }
-    }
-    Ok(())
 }

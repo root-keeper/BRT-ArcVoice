@@ -42,12 +42,17 @@ struct HfLfsInfo {
 
 /// Fetch the live TinyASR pack catalog from Hugging Face API.
 pub fn fetch_catalog() -> Result<Vec<TinyAsrPackInfo>> {
-    let resp = ureq::get(TINYASR_HF_TREE_URL)
-        .timeout(std::time::Duration::from_secs(20))
-        .call()
-        .context("fetch TelegramMessenger/TinyASR catalog from Hugging Face")?;
-    let raw = resp.into_string().context("read HF catalog response")?;
-    parse_tree_json(&raw)
+    super::http::run(&std::sync::atomic::AtomicBool::new(false), async {
+        let mut response = super::http::get(TINYASR_HF_TREE_URL, 0).await?;
+        anyhow::ensure!(response.status() == 200, "catalog HTTP error {}", response.status());
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(|e| e.without_url())? {
+            anyhow::ensure!(bytes.len() + chunk.len() <= 1_048_576, "catalog exceeds size limit");
+            bytes.extend_from_slice(&chunk);
+        }
+        parse_tree_json(std::str::from_utf8(&bytes)?)
+    })
+    .context("fetch TelegramMessenger/TinyASR catalog from Hugging Face")
 }
 
 /// Parse Hugging Face `/tree/main/models` JSON into `TinyAsrPackInfo` entries (testable offline).

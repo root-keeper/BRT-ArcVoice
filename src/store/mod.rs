@@ -8,6 +8,7 @@ mod archive;
 pub use archive::extract_archive_safe;
 pub mod downloader;
 pub mod hf_catalog;
+mod http;
 
 use anyhow::{Context, Result};
 use downloader::{DownloadProgress, download_file_resumable};
