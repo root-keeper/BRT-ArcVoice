@@ -2,7 +2,7 @@
 
 **Development resumed · 2026-12-31 · Stage 2 IN PROGRESS · Release blocked**
 
-`96aefe5` GigaAM-v3 preserved the reference in Batch and Live (case-insensitive Live comparison). A clean B580 run measured 0.3561 cold and 0.2136 warm Live RTF. Worker exit retained 20 files. Offline suite `cold-mask-suite.log` passed 96 tests with 22 ignored. Next step — Expose inactive GPU cache cleanup in Models, verify deletion and reload, then bound streaming memory.
+`b16b3d0` Models shows cache usage and skips active workers. Both Whisper variants passed compact cache migration and real reload. In private Sway a new profile imported full Large-v3 from its existing AI-Models folder and transcribed twice across restart. Offline suite `gpu-cache-suite.log` passed 97 tests with 23 ignored. Next step — Reproduce retained Live audio, queue growth and unexpected capture exit. Bound Live capture and test long sessions.
 
 [Resume instructions](HANDOFF.md) · [Current defect and feature register](v4.1_features.md#section-h--410-execution-record) · [Original release gates](v4.1_features.md#section-g-sequential-v410-stabilization-plan--mandatory-release-gates)
 
