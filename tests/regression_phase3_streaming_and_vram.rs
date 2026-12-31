@@ -9,6 +9,10 @@
 //! - Parallel warm-load while recording after idle unload
 //! - Smart inter-chunk spacing & punctuation rules
 
+#[path = "support/models.rs"]
+#[allow(dead_code)]
+mod models;
+
 #[path = "support/runtime.rs"]
 mod runtime;
 
@@ -224,11 +228,7 @@ fn prepare_xdg(dir: &std::path::Path) -> XdgPaths {
     fs::write(tiny.join("en-ru-uk.tzf"), b"x").unwrap();
     fs::write(tiny.join("silero_vad.onnx"), b"x").unwrap();
     let giga = xdg.models_dir.join("gigaam-v3-e2e-rnnt-ov");
-    fs::create_dir_all(&giga).unwrap();
-    fs::write(giga.join("v3_e2e_rnnt_encoder.xml"), b"<n/>").unwrap();
-    fs::write(giga.join("v3_e2e_rnnt_decoder.xml"), b"<n/>").unwrap();
-    fs::write(giga.join("v3_e2e_rnnt_joint.xml"), b"<n/>").unwrap();
-    fs::write(giga.join("tokenizer.model"), b"x").unwrap();
+    models::gigaam(&giga);
     let rt = xdg.runtime_dir_managed.join("runtime/lib/intel64");
     fs::create_dir_all(&rt).unwrap();
     runtime::write_runtime(&rt, &xdg.runtime_dir_managed.join("runtime/3rdparty/tbb/lib"));
@@ -882,8 +882,7 @@ fn delayed_gpu_unload_on_tinyasr_switch_and_instant_reuse() {
 
     let whisper_dir = xdg.models_dir.join("whisper-large-v3-turbo-fp16-ov");
     fs::create_dir_all(&whisper_dir).unwrap();
-    fs::write(whisper_dir.join("config.json"), b"{}").unwrap();
-    fs::write(whisper_dir.join("openvino_encoder_model.xml"), b"<n/>").unwrap();
+    models::whisper(&whisper_dir,4);
 
     let cfg = AppConfig {
         active_model: "gigaam-v3".to_string(),

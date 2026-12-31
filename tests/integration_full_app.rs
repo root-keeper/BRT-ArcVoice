@@ -3,6 +3,10 @@
 
 //! Whole-application cross-subsystem integration tests for BRT ArcVoice v4.
 
+#[path = "support/models.rs"]
+#[allow(dead_code)]
+mod models;
+
 #[path = "support/runtime.rs"]
 mod runtime;
 
@@ -105,11 +109,7 @@ fn setup_sandbox(dir: &std::path::Path) -> XdgPaths {
     fs::write(tiny.join("silero_vad.onnx"), b"x").unwrap();
 
     let giga = xdg.models_dir.join("gigaam-v3-e2e-rnnt-ov");
-    fs::create_dir_all(&giga).unwrap();
-    fs::write(giga.join("v3_e2e_rnnt_encoder.xml"), b"<n/>").unwrap();
-    fs::write(giga.join("v3_e2e_rnnt_decoder.xml"), b"<n/>").unwrap();
-    fs::write(giga.join("v3_e2e_rnnt_joint.xml"), b"<n/>").unwrap();
-    fs::write(giga.join("tokenizer.model"), b"x").unwrap();
+    models::gigaam(&giga);
 
     let rt = xdg.runtime_dir_managed.join("runtime/lib/intel64");
     fs::create_dir_all(&rt).unwrap();

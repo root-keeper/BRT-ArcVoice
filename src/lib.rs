@@ -11,6 +11,7 @@ pub mod history;
 pub mod ipc;
 pub mod languages;
 pub mod logging;
+pub mod model_paths;
 pub mod postprocess;
 pub mod store;
 pub mod ui;

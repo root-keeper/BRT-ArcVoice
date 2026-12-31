@@ -287,139 +287,10 @@ pub fn manifest_for_model(kind: &ModelKind) -> Option<SnapshotManifest> {
     }
 }
 
-/// Check whether `dir` looks like a valid model folder for `kind`.
-pub fn is_valid_model_dir(kind: &ModelKind, dir: &Path) -> bool {
-    if !dir.is_dir() {
-        return false;
-    }
-    match kind {
-        ModelKind::WhisperLargeV3Turbo | ModelKind::WhisperLargeV3 => {
-            dir.join("config.json").is_file() && dir.join("openvino_encoder_model.xml").is_file()
-        }
-        ModelKind::GigaAmV3E2eRnnt => {
-            dir.join("v3_e2e_rnnt_encoder.xml").is_file()
-                && dir.join("v3_e2e_rnnt_decoder.xml").is_file()
-                && dir.join("v3_e2e_rnnt_joint.xml").is_file()
-                && dir.join("tokenizer.model").is_file()
-        }
-        ModelKind::TinyAsr { pack_id } => {
-            dir.join(format!("{pack_id}.tzf")).is_file() && dir.join("silero_vad.onnx").is_file()
-        }
-    }
-}
-
-/// Return the active base directory used for storing and downloading models.
-pub fn effective_models_dir(cfg: &AppConfig, xdg: &XdgPaths) -> PathBuf {
-    cfg.custom_models_dir
-        .clone()
-        .unwrap_or_else(|| xdg.models_dir.clone())
-}
-
-/// Resolve the local directory for `kind` checking custom overrides, managed snapshots, and flat folders.
-pub fn resolve_model_dir(kind: &ModelKind, cfg: &AppConfig, xdg: &XdgPaths) -> Option<PathBuf> {
-    let id = kind.id();
-    if let Some(custom) = cfg.custom_model_paths.get(&id) {
-        if is_valid_model_dir(kind, custom) {
-            return Some(custom.clone());
-        }
-    }
-
-    let models_root = effective_models_dir(cfg, xdg);
-    match kind {
-        ModelKind::TinyAsr { pack_id } => {
-            if let Some(custom) = cfg.custom_model_paths.get("tinyasr") {
-                if is_valid_model_dir(kind, custom) {
-                    return Some(custom.clone());
-                }
-            }
-            let flat = models_root.join("tinyasr");
-            if is_valid_model_dir(kind, &flat) {
-                return Some(flat);
-            }
-            if is_valid_model_dir(kind, &models_root) {
-                return Some(models_root);
-            }
-            if models_root != xdg.models_dir {
-                let xdg_flat = xdg.models_dir.join("tinyasr");
-                if is_valid_model_dir(kind, &xdg_flat) {
-                    return Some(xdg_flat);
-                }
-            }
-            let _ = pack_id;
-            None
-        }
-        ModelKind::WhisperLargeV3Turbo | ModelKind::WhisperLargeV3 | ModelKind::GigaAmV3E2eRnnt => {
-            if let Some(manifest) = manifest_for_model(kind) {
-                let managed = store::managed_dir(&models_root, &manifest);
-                if store::is_owned(&models_root, &manifest) && is_valid_model_dir(kind, &managed) {
-                    return Some(managed);
-                }
-                if models_root != xdg.models_dir {
-                    let xdg_managed = store::managed_dir(&xdg.models_dir, &manifest);
-                    if store::is_owned(&xdg.models_dir, &manifest)
-                        && is_valid_model_dir(kind, &xdg_managed)
-                    {
-                        return Some(xdg_managed);
-                    }
-                }
-            }
-            let flat_name = match kind {
-                ModelKind::WhisperLargeV3Turbo => "whisper-large-v3-turbo-fp16-ov",
-                ModelKind::WhisperLargeV3 => "whisper-large-v3-fp16-ov",
-                ModelKind::GigaAmV3E2eRnnt => "gigaam-v3-e2e-rnnt-ov",
-                ModelKind::TinyAsr { .. } => unreachable!(),
-            };
-            let flat = models_root.join(flat_name);
-            if is_valid_model_dir(kind, &flat) {
-                return Some(flat);
-            }
-            if models_root != xdg.models_dir {
-                let xdg_flat = xdg.models_dir.join(flat_name);
-                if is_valid_model_dir(kind, &xdg_flat) {
-                    return Some(xdg_flat);
-                }
-            }
-            None
-        }
-    }
-}
-
-/// Discover installed TinyASR `.tzf` language packs inside the configured TinyASR directory.
-pub fn list_installed_tinyasr_packs(cfg: &AppConfig, xdg: &XdgPaths) -> Vec<String> {
-    let models_root = effective_models_dir(cfg, xdg);
-    let mut dirs = Vec::new();
-    if let Some(custom) = cfg.custom_model_paths.get("tinyasr") {
-        dirs.push(custom.clone());
-    }
-    dirs.push(models_root.join("tinyasr"));
-    dirs.push(models_root.clone());
-    if models_root != xdg.models_dir {
-        dirs.push(xdg.models_dir.join("tinyasr"));
-        dirs.push(xdg.models_dir.clone());
-    }
-
-    let mut packs = Vec::new();
-    for dir in dirs {
-        if !dir.join("silero_vad.onnx").is_file() {
-            continue;
-        }
-        let Ok(entries) = fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) == Some("tzf") && path.is_file() {
-                if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-                    if !packs.iter().any(|p: &String| p == stem) {
-                        packs.push(stem.to_string());
-                    }
-                }
-            }
-        }
-    }
-    packs.sort();
-    packs
-}
+pub use crate::model_paths::{
+    effective_models_dir, find_shared_vad_path, is_valid_model_dir,
+    list_installed_tinyasr_packs, resolve_model_dir, validate_model_dir,
+};
 
 /// Return local availability metadata for all built-in GPU models plus installed TinyASR packs.
 pub fn list_model_availability(cfg: &AppConfig, xdg: &XdgPaths) -> Vec<ModelAvailability> {
@@ -570,27 +441,6 @@ pub fn resolve_startup_plan(cfg: &AppConfig, xdg: &XdgPaths) -> StartupPlan {
         runtime,
         fallback_notice: Some(FallbackNotice::NoModelInstalled),
     }
-}
-
-fn find_shared_vad_path(cfg: &AppConfig, xdg: &XdgPaths) -> Option<PathBuf> {
-    let models_root = effective_models_dir(cfg, xdg);
-    resolve_model_dir(
-        &ModelKind::TinyAsr {
-            pack_id: "en-ru-uk".to_string(),
-        },
-        cfg,
-        xdg,
-    )
-    .or_else(|| {
-        let p = models_root.join("tinyasr");
-        p.join("silero_vad.onnx").is_file().then_some(p)
-    })
-    .or_else(|| {
-        let p = xdg.models_dir.join("tinyasr");
-        p.join("silero_vad.onnx").is_file().then_some(p)
-    })
-    .map(|d| d.join("silero_vad.onnx"))
-    .filter(|p| p.is_file())
 }
 
 fn load_shared_vad(cfg: &AppConfig, xdg: &XdgPaths) -> Option<Arc<SileroVad>> {

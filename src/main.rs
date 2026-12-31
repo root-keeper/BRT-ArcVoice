@@ -14,6 +14,7 @@ use arc_voice::audio::capture::list_sources;
 use arc_voice::audio::file_decode::decode_audio_file;
 use arc_voice::audio::vad::SileroVad;
 use arc_voice::config::{AppConfig, LanguageChoice, XdgPaths};
+use arc_voice::model_paths::{find_shared_vad_path, resolve_model_dir, validate_model_dir};
 use arc_voice::ipc::{IpcCommand, SingleInstanceLock, send_command};
 use arc_voice::logging::RotatingFileLogger;
 use arc_voice::store::hf_catalog::{fetch_catalog, search_packs};
@@ -75,7 +76,7 @@ fn main() -> Result<()> {
             let cache_dir = flag_value(&args, "--cache-dir")
                 .map(PathBuf::from)
                 .context("missing --cache-dir")?;
-            let runtime_override = runtime_flag(&args)?;
+            let runtime_override = folder_flag(&args, "--runtime-dir")?;
             let vad_path = flag_value(&args, "--vad-path").map(PathBuf::from);
             return run_gpu_worker_main(
                 model_id,
@@ -93,7 +94,7 @@ fn main() -> Result<()> {
             let cache_dir = flag_value(&args, "--cache-dir")
                 .map(PathBuf::from)
                 .context("missing --cache-dir")?;
-            let runtime_override = runtime_flag(&args)?;
+            let runtime_override = folder_flag(&args, "--runtime-dir")?;
             let runtime = require_runtime(runtime_override.as_deref(), &AppConfig::load_from_file(&xdg.config_file()), &xdg)?;
 
             let kind = ModelKind::from_id(model_id)?;
@@ -119,26 +120,33 @@ fn main() -> Result<()> {
                 .map(LanguageChoice::from_token)
                 .unwrap_or(LanguageChoice::Auto);
             let live_mode = args.iter().any(|a| a == "--live");
-            let model_dir = flag_value(&args, "--model-dir").map(PathBuf::from);
-            let runtime_override = runtime_flag(&args)?;
-
-            let pcm = decode_audio_file(&audio_path)?;
+            let cfg = AppConfig::load_from_file(&xdg.config_file());
             let kind = ModelKind::from_id(model_id)?;
+            let explicit = folder_flag(&args, "--model-dir")?;
+            let runtime_override = folder_flag(&args, "--runtime-dir")?;
+            let model_dir = explicit.as_deref()
+                .map(|dir| validate_model_dir(&kind, dir).context("Invalid --model-dir"))
+                .transpose()?;
+            let runtime = if arc_voice::controller::model_needs_openvino(&kind) {
+                Some(require_runtime(runtime_override.as_deref(), &cfg, &xdg)?)
+            } else {
+                None
+            };
+            let dir = model_dir.or_else(|| resolve_model_dir(&kind, &cfg, &xdg))
+                .with_context(|| format!("Cannot find {model_id}. Install it in Models or pass --model-dir."))?;
+            let pcm = decode_audio_file(&audio_path)?;
             let req = TranscribeRequest {
                 language: lang,
                 context_phrases: Vec::new(),
             };
 
-            let shared_vad_path = xdg.models_dir.join("tinyasr/silero_vad.onnx");
-            let shared_vad = if shared_vad_path.is_file() {
-                SileroVad::from_file(&shared_vad_path).ok().map(Arc::new)
-            } else {
-                None
-            };
+            let shared_vad = runtime.as_ref()
+                .and_then(|_| find_shared_vad_path(&cfg, &xdg))
+                .and_then(|path| SileroVad::from_file(&path).ok())
+                .map(Arc::new);
 
             let mut backend: Box<dyn AsrBackend> = match kind {
                 ModelKind::TinyAsr { pack_id } => {
-                    let dir = model_dir.unwrap_or_else(|| xdg.models_dir.join("tinyasr"));
                     let tzf = dir.join(format!("{pack_id}.tzf"));
                     let vad = dir.join("silero_vad.onnx");
                     let lid = dir.join("tinylid.bin");
@@ -153,8 +161,7 @@ fn main() -> Result<()> {
                     )?)
                 }
                 ModelKind::WhisperLargeV3Turbo | ModelKind::WhisperLargeV3 => {
-                    let runtime = require_runtime(runtime_override.as_deref(), &AppConfig::load_from_file(&xdg.config_file()), &xdg)?;
-                    let dir = model_dir.context("pass --model-dir for Whisper")?;
+                    let runtime = runtime.context("OpenVINO runtime unavailable")?;
                     let cache_dir = xdg.model_ov_cache(&kind.id());
                     Box::new(
                         WhisperOpenVinoBackend::load(kind, &dir, &cache_dir, &runtime)?
@@ -162,8 +169,7 @@ fn main() -> Result<()> {
                     )
                 }
                 ModelKind::GigaAmV3E2eRnnt => {
-                    let runtime = require_runtime(runtime_override.as_deref(), &AppConfig::load_from_file(&xdg.config_file()), &xdg)?;
-                    let dir = model_dir.context("pass --model-dir for GigaAM-v3")?;
+                    let runtime = runtime.context("OpenVINO runtime unavailable")?;
                     let cache_dir = xdg.model_ov_cache(&kind.id());
                     Box::new(GigaAmOpenVinoBackend::load(
                         &dir,
@@ -291,13 +297,13 @@ fn ipc_cli(xdg: &XdgPaths, cmd: IpcCommand) -> Result<()> {
     Ok(())
 }
 
-fn runtime_flag(args: &[String]) -> Result<Option<PathBuf>> {
-    if !args.iter().any(|arg| arg == "--runtime-dir") {
+fn folder_flag(args: &[String], flag: &str) -> Result<Option<PathBuf>> {
+    if !args.iter().any(|arg| arg == flag) {
         return Ok(None);
     }
-    let path = flag_value(args, "--runtime-dir")
+    let path = flag_value(args, flag)
         .filter(|value| !value.is_empty() && !value.starts_with("--"))
-        .context("Missing folder after --runtime-dir")?;
+        .with_context(|| format!("Missing folder after {flag}"))?;
     Ok(Some(PathBuf::from(path)))
 }
 

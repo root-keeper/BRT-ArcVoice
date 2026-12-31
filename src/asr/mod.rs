@@ -31,14 +31,20 @@ pub enum ModelKind {
     // ParakeetTdt06bV3,
 }
 
+pub fn valid_pack_id(pack: &str) -> bool {
+    pack.len() <= 128 && pack.split('-').all(|part| {
+        !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric())
+    })
+}
+
 impl ModelKind {
     /// Parse a canonical model identifier (`tinyasr:<pack>`, `whisper-turbo`, `whisper-v3`, `gigaam-v3`).
     pub fn from_id(id: &str) -> Result<Self> {
         let trimmed = id.trim();
         if let Some(pack) = trimmed.strip_prefix("tinyasr:") {
             let pack = pack.trim();
-            if pack.is_empty() {
-                anyhow::bail!("empty tinyasr pack id");
+            if !valid_pack_id(pack) {
+                anyhow::bail!("invalid TinyASR pack id");
             }
             return Ok(Self::TinyAsr {
                 pack_id: pack.to_string(),

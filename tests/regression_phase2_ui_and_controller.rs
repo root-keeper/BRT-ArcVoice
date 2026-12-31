@@ -4,6 +4,10 @@
 //! Offline regression tests for ArcVoice v4 Phase 2 (history, i18n, tray icons, KDE shortcuts,
 //! dictionary editor helpers, model resolution, CPU fallback, and controller pipeline).
 
+#[path = "support/models.rs"]
+#[allow(dead_code)]
+mod models;
+
 use arc_voice::asr::{
     AsrBackend, AsrStream, BackendCapabilities, ModelKind, StreamEvent, TranscribeRequest,
     TranscribeResult, capabilities_for,
@@ -236,8 +240,7 @@ fn model_availability_and_mode_capability_rules() {
 
     let whisper = xdg.models_dir.join("whisper-large-v3-turbo-fp16-ov");
     fs::create_dir_all(&whisper).unwrap();
-    fs::write(whisper.join("config.json"), b"{}").unwrap();
-    fs::write(whisper.join("openvino_encoder_model.xml"), b"<net/>").unwrap();
+    models::whisper(&whisper,4);
 
     let cfg = AppConfig {
         active_model: "whisper-turbo".to_string(),
