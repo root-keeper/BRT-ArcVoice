@@ -2,7 +2,7 @@
 
 **2026-12-31 · Development resumed · Stage 1 IN PROGRESS · Release NO-GO**
 
-Continue in the existing checkout on `release/v4.1.0`. `d3a2797` Clean GUI runtime setup, GigaAM import, real file transcription and repeat after restart passed on Intel GPU in gpu2.log. Offline suite `refresh-suite.log` passed 71 tests with 19 ignored. **Next step** — Validate imports and v3 migration in AUD-004, share CLI resolution and complete Model Manager state handling. No 4.1 package or release gate accepted. See Section H for current item statuses. The original transfer notes below record the starting environment and historical evidence.
+Continue in the existing checkout on `release/v4.1.0`. `dcaf12b` The configured GigaAM CLI produced both reference phrases without directory flags. Outer GUI selection and restart passed again in outer-load.log. Offline suite `import-cli-suite.log` passed 77 tests with 19 ignored. **Next step** — Implement pinned TinyASR onboarding, transactions, managed deletion and live dialog inventory. No 4.1 package or release gate accepted. See Section H for current item statuses. The original transfer notes below record the starting environment and historical evidence.
 
 ## Resume in this checkout
 
