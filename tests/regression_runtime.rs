@@ -284,3 +284,192 @@ fn explicit_invalid_cli_runtime_reports_the_offending_flag() {
         "{error}"
     );
 }
+
+use arc_voice::store::runtime::{COMPACT, INTEL, RuntimeArtifact, install_from};
+use sha2::{Digest, Sha256};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+fn fixture_spec<'a>(url: &'a str, digest: &'a str, len: u64) -> RuntimeArtifact<'a> {
+    RuntimeArtifact {
+        url,
+        sha256: digest,
+        bytes: len,
+        payload: 576,
+        ..COMPACT
+    }
+}
+
+#[test]
+fn installer_falls_back_only_for_availability_and_resumes_with_verified_progress() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path().join("runtime");
+    let file = tmp.path().join("data.tar.zst");
+    build_archive(&file, false);
+    let bytes = fs::read(file).unwrap();
+    let digest = hex::encode(Sha256::digest(&bytes));
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", server.server_addr());
+    let first = fixture_spec(&base, &digest, bytes.len() as u64);
+    let second_url = format!("{base}/backup");
+    let second = RuntimeArtifact {
+        url: &second_url,
+        ..first
+    };
+    let partial = first.partial_path(&root);
+    fs::create_dir_all(partial.parent().unwrap()).unwrap();
+    fs::write(&partial, &bytes[..12]).unwrap();
+    let handle = std::thread::spawn(move || {
+        let receive = || {
+            server
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap()
+                .unwrap()
+        };
+        receive().respond(tiny_http::Response::empty(503)).unwrap();
+        let request = receive();
+        assert_eq!(request.url(), "/backup");
+        assert!(
+            request
+                .headers()
+                .iter()
+                .any(|h| h.field.equiv("Range") && h.value == "bytes=12-")
+        );
+        request
+            .respond(
+                tiny_http::Response::from_data(bytes[12..].to_vec())
+                    .with_status_code(206)
+                    .with_header(
+                        format!(
+                            "Content-Range: bytes 12-{}/{}",
+                            bytes.len() - 1,
+                            bytes.len()
+                        )
+                        .parse::<tiny_http::Header>()
+                        .unwrap(),
+                    ),
+            )
+            .unwrap();
+    });
+    let mut progress = Vec::new();
+    let cancel = AtomicBool::new(false);
+    let dest = install_from(&root, &[first, second], &cancel, |p| {
+        if p.bytes_done == p.total_bytes {
+            assert!(resolve_runtime_layout(&root).is_some());
+        }
+        progress.push(p.bytes_done);
+    })
+    .unwrap();
+    handle.join().unwrap();
+    assert!(progress.is_sorted() && progress.len() >= 4);
+    assert_eq!(progress.first(), Some(&0));
+    assert_eq!(progress.last(), Some(&100));
+    assert_eq!(resolve_runtime_layout(&root).unwrap().root, dest);
+    assert!(!partial.exists());
+}
+
+#[test]
+fn installer_cancellation_and_bad_digest_never_publish_or_try_another_source() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path().join("runtime");
+    let file = tmp.path().join("data.tar.zst");
+    build_archive(&file, false);
+    let bytes = fs::read(file).unwrap();
+    let digest = hex::encode(Sha256::digest(&bytes));
+    let spec = fixture_spec("http://127.0.0.1:1", &digest, bytes.len() as u64);
+    let backup = RuntimeArtifact {
+        payload: u64::MAX,
+        ..spec
+    };
+    let partial = spec.partial_path(&root);
+    fs::create_dir_all(partial.parent().unwrap()).unwrap();
+    let cancel = AtomicBool::new(false);
+    fs::write(&partial, vec![0; bytes.len()]).unwrap();
+    let err = install_from(&root, &[spec, backup], &cancel, |_| {}).unwrap_err();
+    assert!(err.to_string().contains("checksum"), "{err:#}");
+    assert!(!partial.exists());
+    fs::write(&partial, &bytes).unwrap();
+    let mut locked = false;
+    let err = install_from(&root, &[spec, backup], &cancel, |p| {
+        if p.bytes_done > 85 && p.bytes_done < 100 {
+            if !locked {
+                assert!(
+                    install_from(&root, &[spec], &cancel, |_| {})
+                        .unwrap_err()
+                        .to_string()
+                        .contains("in progress")
+                );
+                locked = true;
+            }
+            cancel.store(true, Ordering::Release);
+        }
+    })
+    .unwrap_err();
+    assert!(locked && err.to_string().contains("cancel"), "{err:#}");
+    assert!(resolve_runtime_layout(&root).is_none());
+    assert!(partial.exists());
+    cancel.store(false, Ordering::Release);
+    install_from(&root, &[spec], &cancel, |_| {}).unwrap();
+    assert!(resolve_runtime_layout(&root).is_some());
+}
+
+#[test]
+fn installer_rejects_bad_layout_low_space_and_linked_parents() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path().join("runtime");
+    let file = tmp.path().join("data.tar.zst");
+    archive(&file, |tar| entry(tar, "wrapper/lib/junk", b"bad"));
+    let bytes = fs::read(file).unwrap();
+    let digest = hex::encode(Sha256::digest(&bytes));
+    let spec = fixture_spec("http://127.0.0.1:1", &digest, bytes.len() as u64);
+    let cancel = AtomicBool::new(false);
+    let huge = RuntimeArtifact {
+        payload: u64::MAX,
+        ..spec
+    };
+    let err = install_from(&root, &[huge, spec], &cancel, |_| {}).unwrap_err();
+    assert!(err.to_string().contains("space"), "{err:#}");
+    let partial = spec.partial_path(&root);
+    let dir = partial.parent().unwrap();
+    let external = tmp.path().join("external");
+    fs::create_dir(&external).unwrap();
+    if dir.exists() {
+        fs::remove_dir(dir).unwrap();
+    }
+    symlink(&external, dir).unwrap();
+    let err = install_from(&root, &[spec], &cancel, |_| {}).unwrap_err();
+    assert!(err.to_string().contains("link"), "{err:#}");
+    assert!(fs::read_dir(external).unwrap().next().is_none());
+    fs::remove_file(dir).unwrap();
+    fs::create_dir(dir).unwrap();
+    fs::write(partial, bytes).unwrap();
+    let err = install_from(&root, &[spec, huge], &cancel, |_| {}).unwrap_err();
+    assert!(err.to_string().contains("layout"), "{err:#}");
+    assert!(resolve_runtime_layout(&root).is_none());
+}
+
+#[test]
+#[ignore = "requires a trusted local OpenVINO archive and Intel GPU"]
+fn pinned_runtime_install_loads_on_gpu() {
+    let archive = std::path::PathBuf::from(std::env::var_os("TEST_OV_ARCHIVE").unwrap());
+    let tmp = tempdir().unwrap();
+    let spec = if archive.extension().unwrap() == "gz" {
+        INTEL
+    } else {
+        COMPACT
+    };
+    let path = spec.partial_path(tmp.path());
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::copy(archive, path).unwrap();
+    let dest = install_from(tmp.path(), &[spec], &AtomicBool::new(false), |_| {}).unwrap();
+    let rt = resolve_runtime_layout(tmp.path()).unwrap();
+    assert_eq!(rt.root, dest);
+    arc_voice::asr::openvino_rt::ensure_runtime_loaded(&rt).unwrap();
+    assert!(
+        openvino::Core::new()
+            .unwrap()
+            .available_devices()
+            .unwrap()
+            .iter()
+            .any(|d| d.to_string().starts_with("GPU"))
+    );
+}

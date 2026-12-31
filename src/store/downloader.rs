@@ -10,6 +10,10 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
+#[derive(Debug, thiserror::Error)]
+#[error("HTTP error {0} while downloading")]
+pub(super) struct Unavailable(pub u16);
+
 /// Live transfer progress update.
 #[derive(Clone, Copy, Debug)]
 pub struct DownloadProgress {
@@ -111,6 +115,7 @@ where
                     "Content-Range differs from the requested pinned range"
                 );
             }
+            status @ (404 | 410 | 429 | 500 | 502 | 503 | 504) => return Err(Unavailable(status).into()),
             status => anyhow::bail!("HTTP error {status} while downloading"),
         }
         if let Some(encoding) = resp.headers().get("Content-Encoding") {

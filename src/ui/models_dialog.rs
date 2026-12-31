@@ -4,7 +4,7 @@
 //! Model Manager dialog: OpenVINO runtime installer/override, GPU models, and TinyASR HF search.
 
 use crate::asr::ModelKind;
-use crate::asr::openvino_rt::{select_runtime, resolve_runtime_layout};
+use crate::asr::openvino_rt::{resolve_runtime_layout, runtime_storage, select_runtime};
 use crate::config::{AppConfig, XdgPaths};
 use crate::controller::{
     effective_models_dir, is_valid_model_dir, list_installed_tinyasr_packs, resolve_model_dir,
@@ -12,8 +12,8 @@ use crate::controller::{
 use crate::store::downloader::{DownloadProgress, available_disk_bytes, download_file_resumable};
 use crate::store::hf_catalog::{TINYASR_HF_RESOLVE_BASE, TinyAsrPackInfo, fetch_catalog, search_packs};
 use crate::store::{
-    self, OPENVINO_RUNTIME_SHA256, OPENVINO_RUNTIME_URL, OPENVINO_RUNTIME_VERSION,
-    SnapshotManifest, decompress_gzip, download_or_repair_snapshot, extract_archive_safe,
+    self, OPENVINO_RUNTIME_VERSION,
+    SnapshotManifest, decompress_gzip, download_or_repair_snapshot,
     gigaam_v3_manifest, remove_managed, tinyasr_shared_manifest, verify_file,
     whisper_turbo_manifest, whisper_v3_manifest,
 };
@@ -280,42 +280,21 @@ pub fn show_models_dialog<F>(
     // OpenVINO runtime download
     btn_rt_download.connect_clicked({
         let xdg = xdg.clone();
+        let cfg = Rc::clone(&cfg);
         let start_task = Rc::clone(&start_task);
         move |_| {
-            let xdg = xdg.clone();
+            let storage = runtime_storage(&cfg.borrow(), &xdg);
             let label = format!("OpenVINO {OPENVINO_RUNTIME_VERSION}");
             start_task(
                 label.clone(),
                 Box::new(move |cancel, tx| {
-                    let res = (|| -> anyhow::Result<()> {
-                        let archive_path = xdg
-                            .runtime_dir_managed
-                            .join(format!("openvino-{OPENVINO_RUNTIME_VERSION}.tar.gz"));
-                        let target_dir = xdg
-                            .runtime_dir_managed
-                            .join(format!("openvino-{OPENVINO_RUNTIME_VERSION}"));
-                        let tx_p = tx.clone();
-                        let lbl = label.clone();
-                        download_file_resumable(
-                            OPENVINO_RUNTIME_URL,
-                            &archive_path,
-                            store::OPENVINO_RUNTIME_SIZE,
-                            &cancel,
-                            move |p| {
-                                let _ = tx_p.send(DlMsg::Progress {
-                                    label: lbl.clone(),
-                                    progress: p,
-                                });
-                            },
-                        )?;
-                        verify_file(&archive_path, store::OPENVINO_RUNTIME_SIZE, OPENVINO_RUNTIME_SHA256)?;
-                        extract_archive_safe(&archive_path, &target_dir)?;
-                        let _ = fs::remove_file(&archive_path);
-                        Ok(())
-                    })();
+                    use store::runtime::{COMPACT, INTEL, install_from};
+                    let result = install_from(&storage, &[COMPACT, INTEL], &cancel, |progress| {
+                        let _ = tx.send(DlMsg::Progress { label: label.clone(), progress });
+                    });
                     let _ = tx.send(DlMsg::Finished {
-                        label: "OpenVINO runtime".to_string(),
-                        result: res.map_err(|e| format!("{e:#}")),
+                        label,
+                        result: result.map(|_| ()).map_err(|e| format!("{e:#}")),
                     });
                 }),
             );

@@ -9,6 +9,7 @@ pub use archive::extract_archive_safe;
 pub mod downloader;
 pub mod hf_catalog;
 mod http;
+pub mod runtime;
 
 use anyhow::{Context, Result};
 use downloader::{DownloadProgress, download_file_resumable};
@@ -188,26 +189,56 @@ pub fn partial_dir(root: &Path, manifest: &SnapshotManifest) -> PathBuf {
     root.join(format!("{}-{}.partial", manifest.key, manifest.revision))
 }
 
-fn lock_file_path(root: &Path, manifest: &SnapshotManifest) -> PathBuf {
-    root.join(format!(".{}-{}.lock", manifest.key, manifest.revision))
+/// Managed writes require an absolute, unlinked directory chain. Imported
+/// folders are read-only and use separate resolution rules.
+fn managed_folder(path: &Path) -> Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    anyhow::ensure!(path.is_absolute(), "managed storage must be absolute");
+    let mut cursor = PathBuf::new();
+    for component in path.components() {
+        anyhow::ensure!(matches!(component, Component::RootDir | Component::Normal(_)), "unsafe storage path");
+        cursor.push(component);
+        if !cursor.try_exists()? {
+            if let Err(e) = fs::DirBuilder::new().mode(0o700).create(&cursor) {
+                if e.kind() != io::ErrorKind::AlreadyExists {
+                    return Err(e.into());
+                }
+            }
+        }
+        anyhow::ensure!(cursor.symlink_metadata()?.is_dir(), "linked or invalid storage directory");
+    }
+    Ok(())
 }
 
 struct OpLock(File);
 
 impl OpLock {
     fn acquire(root: &Path, manifest: &SnapshotManifest) -> Result<Self> {
-        fs::create_dir_all(root)?;
-        let path = lock_file_path(root, manifest);
+        validate_member_name(&manifest.key)?;
+        validate_member_name(&manifest.revision)?;
+        Self::named(root, &format!("{}-{}", manifest.key, manifest.revision))
+    }
+
+    fn named(root: &Path, key: &str) -> Result<Self> {
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+        validate_member_name(key)?;
+        managed_folder(root)?;
+        let path = root.join(format!(".{key}.lock"));
         ensure_inside_dir(root, &path)?;
         let file = OpenOptions::new()
             .create(true)
+            .truncate(false)
             .read(true)
             .write(true)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .open(&path)?;
+        let meta = file.metadata()?;
+        anyhow::ensure!(meta.is_file() && meta.nlink() == 1, "invalid lock file");
         // SAFETY: valid file descriptor passed to flock.
         let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
         if rc != 0 {
-            anyhow::bail!("model operation already in progress for {}", manifest.key);
+            anyhow::bail!("operation already in progress for {key}");
         }
         Ok(Self(file))
     }

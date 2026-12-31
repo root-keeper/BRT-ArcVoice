@@ -22,6 +22,7 @@ pub fn extract_archive_safe(archive: &Path, dest: &Path) -> Result<()> {
         dest,
         MAX_PAYLOAD,
         &AtomicBool::new(false),
+        |_| {},
         |root| Ok(root.to_owned()),
     )
 }
@@ -33,6 +34,7 @@ pub(super) fn extract_staged(
     dest: &Path,
     limit: u64,
     cancel: &AtomicBool,
+    progress: impl FnMut(u64),
     validate: impl FnOnce(&Path) -> Result<PathBuf>,
 ) -> Result<()> {
     let parent = dest
@@ -61,7 +63,13 @@ pub(super) fn extract_staged(
     } else {
         anyhow::bail!("unsupported archive format");
     };
-    unpack(reader, stage.path(), limit.min(MAX_PAYLOAD), cancel)?;
+    unpack(
+        reader,
+        stage.path(),
+        limit.min(MAX_PAYLOAD),
+        cancel,
+        progress,
+    )?;
     let src = validate(stage.path())?;
     ensure!(
         src.is_dir()
@@ -128,7 +136,13 @@ fn member_path(path: &Path) -> Result<PathBuf> {
     Ok(clean)
 }
 
-fn unpack(reader: impl Read, dest: &Path, limit: u64, cancel: &AtomicBool) -> Result<()> {
+fn unpack(
+    reader: impl Read,
+    dest: &Path,
+    limit: u64,
+    cancel: &AtomicBool,
+    mut progress: impl FnMut(u64),
+) -> Result<()> {
     let mut archive = Archive::new(reader.take(limit + MAX_OVERHEAD));
     let mut remaining = limit;
     let mut seen = HashSet::new();
@@ -179,6 +193,7 @@ fn unpack(reader: impl Read, dest: &Path, limit: u64, cancel: &AtomicBool) -> Re
             }
             out.write_all(&buffer[..n])?;
             written += n as u64;
+            progress(limit - remaining - size + written);
         }
         ensure!(written == size, "truncated archive member");
     }
