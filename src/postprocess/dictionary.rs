@@ -7,7 +7,6 @@ use anyhow::{Context, Result};
 use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 /// A single replacement rule stored in `dictionary.json`.
@@ -150,18 +149,7 @@ impl Dictionary {
     }
 
     pub fn save_to_file(&self, path: &Path) -> Result<()> {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)
-                .with_context(|| format!("create dictionary dir {}", parent.display()))?;
-            let _ = fs::set_permissions(parent, fs::Permissions::from_mode(0o700));
-        }
-        let tmp = path.with_extension("json.tmp");
-        let mut json = serde_json::to_string_pretty(self).context("serialize Dictionary")?;
-        json.push('\n');
-        fs::write(&tmp, json).with_context(|| format!("write temp dict {}", tmp.display()))?;
-        fs::rename(&tmp, path)
-            .with_context(|| format!("rename {} -> {}", tmp.display(), path.display()))?;
-        Ok(())
+        crate::persist::json(path, self)
     }
 
     pub fn add_rule(&mut self, rule: ReplacementRule) -> Result<()> {

@@ -66,7 +66,10 @@ fn language_token_and_default_model_helpers() {
     assert_eq!(LanguageChoice::from_token("auto"), LanguageChoice::Auto);
     assert_eq!(LanguageChoice::from_token(""), LanguageChoice::Auto);
     assert_eq!(LanguageChoice::from_token("ru"), LanguageChoice::Russian);
-    assert_eq!(LanguageChoice::from_token("Russian"), LanguageChoice::Russian);
+    assert_eq!(
+        LanguageChoice::from_token("Russian"),
+        LanguageChoice::Russian
+    );
     assert_eq!(LanguageChoice::from_token("en"), LanguageChoice::English);
     assert_eq!(
         LanguageChoice::from_token("fr"),
@@ -84,7 +87,10 @@ fn xdg_paths_structure() {
     assert!(xdg.log_file().ends_with("arcvoice/arcvoice.log"));
     assert!(xdg.ipc_socket().ends_with("arc_voice.sock"));
     assert!(xdg.instance_lock().ends_with("arc_voice.lock"));
-    assert!(xdg.model_ov_cache("gigaam-v3").ends_with("ov_cache/gigaam-v3"));
+    assert!(
+        xdg.model_ov_cache("gigaam-v3")
+            .ends_with("ov_cache/gigaam-v3")
+    );
 }
 
 #[test]
@@ -94,7 +100,9 @@ fn rotating_log_writer_caps_and_keeps_two_backups() {
     let mut writer = RotatingWriter::open(&log_path, 45, 2).unwrap();
 
     for i in 0..8 {
-        writer.write_line(&format!("entry-{i}-0123456789abcdef")).unwrap();
+        writer
+            .write_line(&format!("entry-{i}-0123456789abcdef"))
+            .unwrap();
     }
 
     assert!(log_path.is_file());
@@ -105,4 +113,67 @@ fn rotating_log_writer_caps_and_keeps_two_backups() {
     let cur_len = fs::metadata(&log_path).unwrap().len();
     assert!(cur_len <= 45, "primary log exceeded cap: {cur_len}");
     assert!(fs::read_to_string(&log_path).unwrap().contains("entry-7"));
+}
+
+#[test]
+fn private_json_updates_never_follow_known_temporary_or_final_links() {
+    use arc_voice::postprocess::dictionary::Dictionary;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let root = tempdir().unwrap();
+    let dir = root.path().join("settings");
+    fs::create_dir(&dir).unwrap();
+    let other = root.path().join("unrelated");
+    fs::write(&other, "preserve").unwrap();
+    for name in ["config_v4.json", "dictionary.json"] {
+        let path = dir.join(name);
+        let temp = path.with_extension("json.tmp");
+        symlink(&other, &temp).unwrap();
+        let write = || {
+            if name == "config_v4.json" {
+                AppConfig::default().save_to_file(&path)
+            } else {
+                Dictionary::default().save_to_file(&path)
+            }
+        };
+        write().unwrap();
+        assert_eq!(fs::read_to_string(&other).unwrap(), "preserve");
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert!(temp.is_symlink());
+        fs::remove_file(&path).unwrap();
+        symlink(&other, &path).unwrap();
+        assert!(write().is_err());
+        assert!(path.is_symlink());
+        assert_eq!(fs::read_to_string(&other).unwrap(), "preserve");
+    }
+}
+
+#[test]
+fn competing_saves_are_atomic_and_unchanged_json_keeps_its_inode() {
+    use std::os::unix::fs::MetadataExt;
+    let root = tempdir().unwrap();
+    let target = root.path().join("settings/config_v4.json");
+    let cfg = AppConfig::default();
+    cfg.save_to_file(&target).unwrap();
+    let before = fs::metadata(&target).unwrap();
+    cfg.save_to_file(&target).unwrap();
+    assert_eq!(fs::metadata(&target).unwrap().ino(), before.ino());
+    std::thread::scope(|scope| {
+        for idx in 0..8 {
+            let path = &target;
+            scope.spawn(move || {
+                for n in 0..8 {
+                    let cfg = AppConfig {
+                        microphone: Some(format!("source-{idx}-{n}")),
+                        ..Default::default()
+                    };
+                    cfg.save_to_file(path).unwrap();
+                    let _cfg: AppConfig = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+                }
+            });
+        }
+    });
+    assert_eq!(fs::read_dir(target.parent().unwrap()).unwrap().count(), 1);
 }

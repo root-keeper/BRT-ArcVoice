@@ -3,12 +3,11 @@
 
 //! XDG path resolution and atomic JSON configuration persistence.
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::env;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 /// Application directories honoring XDG Base Directory specification and
@@ -289,19 +288,7 @@ impl AppConfig {
 
     /// Persist configuration atomically via temporary file + rename.
     pub fn save_to_file(&self, path: &Path) -> Result<()> {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)
-                .with_context(|| format!("create config directory {}", parent.display()))?;
-            let _ = fs::set_permissions(parent, fs::Permissions::from_mode(0o700));
-        }
-
-        let tmp = path.with_extension("json.tmp");
-        let mut json = serde_json::to_string_pretty(self).context("serialize AppConfig")?;
-        json.push('\n');
-        fs::write(&tmp, json).with_context(|| format!("write temp config {}", tmp.display()))?;
-        fs::rename(&tmp, path)
-            .with_context(|| format!("rename {} -> {}", tmp.display(), path.display()))?;
-        Ok(())
+        crate::persist::json(path, self)
     }
 
     /// Select the default active model based on availability.
