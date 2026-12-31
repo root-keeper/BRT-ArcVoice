@@ -1,10 +1,19 @@
-# BRT™ ArcVoice v4 — Session Handoff Document
+# BRT™ ArcVoice 4.1.0 development handoff
 
-Use this document to resume ArcVoice v4 work in a new chat/session without losing context.
+**Status on 2026-12-31** · Local development, release blocked. The published v4.0.0 is a pre-release. v3.0.0 remains stable. No push, main merge, tag, release, host install, desktop reconfiguration or physical microphone capture is authorized.
 
----
+## Resume here
 
-## 1. Current Project Status (2026-12-30)
+- Use the existing checkout and branch `release/v4.1.0`. Remote HEAD, main and v4.0.0 matched `b3b43d3` at intake. Commit `ed85301` preserves the previously uncommitted audit byte for byte. Check `git status -sb` and `git log -8 --oneline` before resuming.
+- The [current register](v4.1_features.md#section-h--410-execution-record) tracks evidence, remaining checks and new findings. Sections A–G are the historical audit. The owner permits feature work once blockers are resolved and automated baseline workflows succeed. Section F and final package gates remain mandatory before stable publication.
+- Local environment only — source `~/.cache/arcvoice-41/env` from the checkout for builds, isolated XDG paths, temporary directories and test commands. It disconnects the host Wayland display and session bus. Keep them disconnected for tests. Logs and build output are under `$AV/logs` and `$CARGO_TARGET_DIR`. Test profiles, diagnostic runtimes and any new models belong under `$M` (`~/AI-Models/arcvoice-v4.1-dev`). Read existing models under `$SPEECH`, artifacts and fixtures under `$V4` without modifying them. Use a private compositor and DBus session for GUI tests. Do not run legacy desktop tests on the owner's session.
+- Next operation — reproduce AUD-001 and AUD-019 using both archive structures, then fix discovery, staging and verification. Baseline tests started with `cargo test --locked --offline`. See `$AV/logs/baseline.log` and `upstream.log`.
+
+## Historical v4.0 development record
+
+The original 2026-12-30 notes below describe pre-audit evidence only. They do not establish acceptance of 4.1.
+
+### v4.0 implementation report (2026-12-30)
 
 - **Completed:**
   - All v4 product, model, GUI, and packaging decisions are finalized ([docs/v4_features.md](v4_features.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md)).
@@ -44,66 +53,3 @@ Use this document to resume ArcVoice v4 work in a new chat/session without losin
       - `packaging/PKGBUILD` (Arch Linux / AUR-ready)
       - `openvino-genai-2026.5.1.0-linux-x86_64-trimmed.tar.zst` (`34 MiB`) & `.tar.gz` (`46 MiB`, `patchelf --set-rpath '$ORIGIN'` + Intel notices) + `SHA256SUMS`
     - Passed `packaging/audit_packages.py`, container install tests (`ubuntu:24.04`, `debian:trixie`, `fedora:42`), live host trimmed-OpenVINO tests (`whisper-turbo` & `gigaam-v3` without `LD_LIBRARY_PATH`), and live cross-distro **AppImage** `--smoke-gui` on Debian 14 KDE Plasma 6 Wayland + Intel Arc B580 (`layer_shell=true:fallback=false:model=gigaam-v3:state=ready:gigaam-v3:Intel GPU`).
-- **Pending owner review:**
-  - Owner approval for local `git commit`, `git push`, GitHub Release upload (packages + trimmed OpenVINO runtime asset), and `v4.0.0` tag.
-  - Future minor release backlog tracked in [docs/v4.1_features.md](v4.1_features.md).
-
----
-
-## 2. Git State & Guardrails
-
-- **Current branch:** `main` (local commits ahead of `origin/main`, tag `v3.0.0` is on `0b5d77c`).
-- **Strict rule:** **Do NOT run `git push`** until the project owner explicitly approves.
-- **Gitignored local files:** `GEMINI.md` (local agent auto-context), `.venv/` (old v3 venv), `/target/`.
-- **Do not touch:** anything inside `legacy/` (historical Windows files) or `legacy/v3/` (archived v3 Linux app).
-
----
-
-## 3. Owner Host Environment & Snapper-Safe Paths
-
-- **Host:** Debian 14 (forky) x86-64, KDE Plasma 6 Wayland, Intel Arc B580 (12 GB VRAM), Intel Core i5-10400F (AVX2), 15 GiB RAM, `rustc 1.99.1`, `cargo 1.99.1`, `uv 0.13.10`, `ffmpeg 9.1`, `pw-record`.
-- **Snapper safety rule (CRITICAL):** `/home` is snapshotted by Btrfs/Snapper, while `/home/fqu/AI-Models` and `/home/fqu/.cache` are excluded subvolumes. Never write models, OpenVINO runtimes, Hugging Face caches, or large Cargo caches into `~/.local/` or inside the repo during dev/tests.
-
-### Existing Local Artifacts Ready for Reuse
-| Path | Contents | Status |
-| --- | --- | --- |
-| `/home/fqu/AI-Models/speech/whisper-large-v3-turbo-fp16-ov/` | Official Whisper Large-v3 Turbo FP16 (`1.6 GiB`) | Read-only, verified |
-| `/home/fqu/AI-Models/speech/gigaam-v3-e2e-rnnt-ov/` | Own FP16 OpenVINO IR export (`428 MiB`, `README.md`, `LICENSE`, `config.json`, `tokenizer.model`, `export_metadata.json`, `SHA256SUMS`) | Verified & published at [FqU/GigaAM-v3-E2E-RNNT-OpenVINO-FP16](https://huggingface.co/FqU/GigaAM-v3-E2E-RNNT-OpenVINO-FP16) (`6391ced2edf81573ea7c79c30769865632e35f37`) |
-| `/home/fqu/AI-Models/speech/tinyasr/` | `en-ru-uk.tzf`, `silero_vad.onnx`, `tinylid.bin`, `tinypar.tpar` + `.gz` + `SHA256SUMS` (`82 MiB`) | Verified |
-| `/home/fqu/.cache/arcvoice-v4-spike/openvino/openvino_genai_ubuntu24_2026.5.1.0_x86_64/` | Official OpenVINO GenAI 2026.5.1.0 C/C++ runtime | Verified (`LD_LIBRARY_PATH` needed unless patched with `patchelf $ORIGIN`) |
-| `/home/fqu/.cache/arcvoice-v4-spike/audio/` | `ru_sample.wav` (`11.29s`), `en_sample.wav` (`11.00s`) | Verified 16 kHz mono WAV |
-| `/home/fqu/.cache/arcvoice-v4-spike/cargo-home/git/checkouts/tinyasr-6fa7f24e06d24eb0/c2e03f2/` | Local checkout of `dkaraush/tinyasr` (`src/` is 764 KB, 20 files, API v10) | Ready to copy into `third_party/tinyasr/` in Phase 1 (then clean the 3.3 GB git cache!) |
-| `/home/fqu/.cache/arcvoice-v4-spike/rust-spike/` | Working Phase 0 spike code & `2.4 MiB` release binary | Reference for `openvino`/`openvino-genai`/`tinyasr` API usage |
-| `/home/fqu/.cache/arcvoice-v4-spike/layer-shell-sysroot/` | Extracted `libgtk4-layer-shell0` + `libgtk4-layer-shell-dev` (`1.3.0-1+b1`) | Snapper-safe dev sysroot (no root); optional `sudo apt install libgtk4-layer-shell-dev` for system-wide builds |
-
----
-
-## 4. Pending Owner Actions & Exact Next Step
-
-### Pending from Owner (when convenient)
-1. *(Later, in Phase 4)* Publish the trimmed `patchelf`-patched OpenVINO GenAI `2026.5.1.0` runtime archive (~38 MiB `.tar.zst` / ~47 MiB `.tar.gz`) as a dedicated GitHub Release asset with `SHA256SUMS` and Intel license files.
-
-### Regression Test Commands (Snapper-safe)
-```bash
-# Combined Phase 1 + Phase 2 + Phase 3 + Full-App offline regression suite (48 tests; zero network, zero GPU)
-PKG_CONFIG_PATH=/home/fqu/.cache/arcvoice-v4-spike/layer-shell-sysroot/usr/lib/x86_64-linux-gnu/pkgconfig \
-CARGO_HOME=/home/fqu/.cache/arcvoice-v4-spike/cargo-home \
-CARGO_TARGET_DIR=/home/fqu/.cache/arcvoice-v4-spike/v4-target \
-cargo test
-
-# Combined Phase 1 + Phase 2 + Phase 3 hardware & live Wayland suite (16 tests; proves dlopen without LD_LIBRARY_PATH)
-env -u LD_LIBRARY_PATH \
-PKG_CONFIG_PATH=/home/fqu/.cache/arcvoice-v4-spike/layer-shell-sysroot/usr/lib/x86_64-linux-gnu/pkgconfig \
-CARGO_HOME=/home/fqu/.cache/arcvoice-v4-spike/cargo-home \
-CARGO_TARGET_DIR=/home/fqu/.cache/arcvoice-v4-spike/v4-target \
-cargo test --release --test hw_regression -- --ignored --test-threads=1 --nocapture
-
-# GNOME / no layer-shell fallback compile check
-CARGO_HOME=/home/fqu/.cache/arcvoice-v4-spike/cargo-home \
-CARGO_TARGET_DIR=/home/fqu/.cache/arcvoice-v4-spike/v4-target \
-cargo check --no-default-features
-```
-
-### Exact Next Steps (Release Sign-Off)
-1. Review built artifacts in `/home/fqu/.cache/arcvoice-v4-spike/dist-v4/` (all SHA-256 verified in `SHA256SUMS`).
-2. Once owner approves: commit Phase 2–4 changes locally on `main`, optionally tag `v4.0.0`, push to GitHub, and publish the release assets (packages + trimmed OpenVINO GenAI `2026.5.1.0` archive).

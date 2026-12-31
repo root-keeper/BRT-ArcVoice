@@ -1,8 +1,19 @@
-# BRT™ ArcVoice v4 — Implementation Roadmap
+# BRT™ ArcVoice — Implementation roadmap
 
-All development runs **locally on `main`** without pushing to GitHub until owner sign-off. Superseded v3 code is archived under `legacy/v3/`.
+Development is local on `release/v4.1.0`. The [execution register](v4.1_features.md#section-h--410-execution-record) and [handoff](HANDOFF.md) supersede earlier release readiness claims.
 
----
+## 4.1.0 sequence
+
+- [ ] Stabilize first launch, nested runtime resolution, downloads, model import and activation. Cover with offline regressions and isolated GUI tests.
+- [ ] Finish AUD-006 through AUD-021, including worker recovery, resource bounds, CLI parity, desktop integration and packaging controls. Re-audit and reproduce additional issues independently.
+- [ ] Pass clean CPU and Intel GPU workflows without overrides, import and fault tests before feature work.
+- [ ] Validate continuous dictation, full Large-v3 live, GigaAM live performance and Parakeet TDT on the target hardware.
+- [ ] Polish both locales, repeat baseline tests, build and test final packages with Podman. Check provenance, notices, reproducibility and checksums.
+- [ ] Complete owner acceptance in Section F and all five release gates. No automatic publication.
+
+## Historical v4.0 milestones
+
+The results below predate the first-launch audit. They describe the original build only.
 
 ## Phase 0 — Technical Spike & Risk Verification (`DONE` — 2026-12-30)
 - [x] Archive v3 Python/Qt/packaging into `legacy/v3/` (local commit `1acec95`), keeping Windows legacy files untouched.
