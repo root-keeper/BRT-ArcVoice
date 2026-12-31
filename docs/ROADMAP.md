@@ -1,8 +1,8 @@
 # BRT™ ArcVoice 4.1.0 roadmap
 
-**Paused by owner for transfer · 2026-12-31 · Stage 1 IN PROGRESS · Release blocked**
+**Development resumed · 2026-12-31 · Stage 1 IN PROGRESS · Release blocked**
 
-The last code change is `18a3b77`. Nested runtime loading, staged extraction and transport changes have scoped test evidence. The last offline run passed 62 tests with 18 ignored. No P0 workflow or release gate has passed end to end. No 4.1 package exists. Resume with the AUD-023 regression test, then finish the AUD-002 installer. All further checks and the remaining stages belong to the next session.
+`926d6d7` The saved runtime preference now falls back visibly to managed storage. Explicit CLI paths remain strict. Offline suite `stale-runtime-suite.log` passed 64 tests with 18 ignored. Next step — Implement and exercise AUD-002 with both pinned archives.
 
 [Resume instructions](HANDOFF.md) · [Current defect and feature register](v4.1_features.md#section-h--410-execution-record) · [Original release gates](v4.1_features.md#section-g-sequential-v410-stabilization-plan--mandatory-release-gates)
 
@@ -13,7 +13,7 @@ Work continues in the existing `release/v4.1.0` checkout. No roadmap stage is co
 - [x] Preserve the audit at `ed85301`, confirm the baseline and isolate builds and fixtures.
 - [x] Detect both nested runtime layouts, validate dependencies and load Core and GenAI explicitly. Test extraction and Intel GPU enumeration with both archives. See `15729e4`.
 - [x] Correct Intel byte counts, remove the zero-size retry, share proxy and CA policy, test cancellation and reject linked download targets. See `01aba59` and `18a3b77`.
-- [ ] **Next** — cover the stale runtime path regression AUD-023, then finish the AUD-002 installer and AUD-001 GUI verification. Use pinned compact and official sources, validated staging, requested storage, disk checks and safe recovery.
+- [ ] Finish the AUD-002 installer and AUD-001 GUI verification. Use pinned compact and official sources, validated staging, requested storage, disk checks and safe recovery.
 - [ ] Resolve AUD-003–005 together with the necessary store and state work from AUD-007/009/016. Demonstrate immediate CPU and GPU activation after download or import, accurate badges, cleared banners, automatic catalog and offline retry.
 - [ ] Pass a combined clean-XDG first-run workflow. Require meaningful text from fixtures, a restart and a second successful inference.
 

@@ -1,8 +1,8 @@
 # BRT™ ArcVoice 4.1.0 development handoff
 
-**2026-12-31 · Paused by owner for transfer · Stage 1 IN PROGRESS · Release NO-GO**
+**2026-12-31 · Development resumed · Stage 1 IN PROGRESS · Release NO-GO**
 
-Continue in the existing checkout on `release/v4.1.0`. The next task is **AUD-023 together with the unfinished AUD-002 runtime installer**. The project still reports version 4.0.0. The owner identifies v4.0.0 as a published pre-release and v3.0.0 as the last stable release. No 4.1 candidate exists.
+Continue in the existing checkout on `release/v4.1.0`. `926d6d7` The saved runtime preference now falls back visibly to managed storage. Explicit CLI paths remain strict. Offline suite `stale-runtime-suite.log` passed 64 tests with 18 ignored. **Next step** — Implement and exercise AUD-002 with both pinned archives. No 4.1 package or release gate accepted. See Section H for current item statuses. The original transfer notes below record the starting environment and historical evidence.
 
 ## Resume in this checkout
 
@@ -41,7 +41,7 @@ No P0 has passed its full user workflow. **Zero of five release gates passed.** 
 - `18a3b77` completes the transport change across `Cargo.toml`, `Cargo.lock` and `src/store/{http,downloader,hf_catalog}.rs`. Reqwest 0.12.28 with native rustls roots handles upper/lower-case HTTP, HTTPS, ALL and NO proxy variables. The shared policy rejects HTTPS downgrades and hides request URLs in transport errors. Run its synchronous adapter on a background thread outside a running Tokio runtime. It polls cancellation during pending network I/O. The catalog caller still has no cancellation interface.
 - `18a3b77` checks exact 206 ranges and lengths, restarts on 200, retries a rejected range once on 416 and refuses unknown sizes. The caller must check the digest. The baseline wrote through a dangling symlink or hard link into a neighboring test file (AUD-024). The revised downloader refuses both before mutation. This protects the final path component. The installer still needs to check managed parents.
 
-## First operation and unfinished work
+## Original transfer sequence (historical)
 
 1. **Write a failing AUD-023 regression in `tests/regression_runtime.rs`.** Use `runtime::write_runtime` or the existing nested archive fixture under a temporary `XdgPaths.runtime_dir_managed`. Start with a saved `custom_runtime_dir` pointing to a missing folder. Demonstrate that a newly verified managed install must be selectable and survive restart without changing external files. Add the separate invalid explicit CLI `--runtime-dir` case, which must report an actionable error. Run `bash "$AV/check" stale-runtime-red --test regression_runtime` before changing production code.
 2. `discover_runtime` now uses `custom_dir.unwrap_or(&xdg.runtime_dir_managed)`. With no override the managed runtime resolves. With a stale saved override it disappears, a regression from `15729e4` confirmed by the before/after probe. `btn_rt_clear` currently provides a manual reset. Distinguish a stale preference, a deliberate override and the selected managed root. Make recovery visible and support explicit reset or use of the verified install. Check `btn_rt_download` and `btn_rt_clear` in `src/ui/models_dialog.rs`, `resolve_startup_plan` and `RefreshModels` in `src/controller.rs`, and `src/main.rs` for CLI parity. Avoid silent substitution.
