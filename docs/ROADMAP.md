@@ -2,7 +2,7 @@
 
 **Development resumed · 2026-12-31 · Stage 2 IN PROGRESS · Release blocked**
 
-`8b15f6c` An owned worker killed during idle, Batch and Live recovered on Arc B580. Live commits are never replayed. Offline suite `worker-suite2.log` passed 87 tests with 20 ignored. Next step — Harden managed snapshot repair, deletion and cancellation before the Large-v3 GUI transfer. Add privacy-safe lifecycle diagnostics.
+`609d6da` The pinned full Whisper Large-v3 download, digest checks and Batch inference passed. Both Whisper variants activated and transcribed real audio twice through the GUI. Offline suite `managed-guard-suite.log` passed 91 tests with 20 ignored. Next step — Address the failing diagnostic privacy tests in diagnostics-red.log, then benchmark cold GigaAM and Whisper silence.
 
 [Resume instructions](HANDOFF.md) · [Current defect and feature register](v4.1_features.md#section-h--410-execution-record) · [Original release gates](v4.1_features.md#section-g-sequential-v410-stabilization-plan--mandatory-release-gates)
 
@@ -22,7 +22,7 @@ Work continues in the existing `release/v4.1.0` checkout. Stage 1 passed its dev
 The transport and archive work above also resolves AUD-006/019 and new AUD-022/024 at their tested boundaries.
 
 - [x] Finish app-owned transfers and transactional TinyASR.
-- [ ] Finish model repair and safe deletion. Verify documented CLI examples for every engine.
+- [x] Finish model repair and safe deletion. Exercise configured CLI transcription for every existing engine.
 - [x] Unify CLI/GUI resolution and recover after GPU worker termination.
 - [ ] Finish privacy-safe diagnostics, address cold GigaAM stalls and silence handling, bound live memory and shader cache usage.
 - [ ] Complete UI state and locale synchronization, literal replacements, asynchronous KDE integration, smoke isolation, IPC and file hardening, write reduction and documentation alignment.
