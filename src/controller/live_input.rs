@@ -139,7 +139,7 @@ impl LiveHistory {
             out.push('…');
         }
         for word in self.words {
-            if !out.is_empty() {
+            if !out.is_empty() && !super::starts_with_no_space_punct(&word) {
                 out.push(' ');
             }
             out.push_str(&word);
@@ -180,6 +180,15 @@ mod tests {
             MAX_FRAMES * FRAME
         );
         assert_eq!(events.try_iter().count(), 1);
+    }
+
+    #[test]
+    fn copied_session_text_respects_punctuation_from_late_commits() {
+        let mut history = LiveHistory::default();
+        for token in ["Привет", ",", "мир", "!"] {
+            history.push(token.to_string());
+        }
+        assert_eq!(history.text(), "Привет, мир!");
     }
 
     #[test]

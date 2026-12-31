@@ -5,6 +5,9 @@
 //! replacement dictionary, clipboard/uinput output, and in-memory transcript history.
 
 mod live_input;
+mod output;
+pub use output::OutputFailure;
+use output::{ClipboardSession, LiveOutput, OutputStatus};
 pub use live_input::CaptureFailure;
 use live_input::{LiveHistory, LiveInput, Session};
 use crate::asr::gigaam_backend::GigaAmOpenVinoBackend;
@@ -19,7 +22,7 @@ use crate::audio::capture::{AudioCaptureHandle, CaptureRequest, PipeWireCapture,
 use crate::audio::chimes::{ChimeKind, ChimePlayer};
 use crate::audio::file_decode::decode_audio_file;
 use crate::audio::vad::{DEFAULT_VAD_THRESHOLD, SileroVad};
-use crate::config::{AppConfig, PasteMode, TranscriptionMode, XdgPaths};
+use crate::config::{AppConfig, TranscriptionMode, XdgPaths};
 use crate::logging::failure;
 use crate::languages::effective_language;
 use crate::history::{TranscriptEntry, TranscriptHistory};
@@ -150,6 +153,7 @@ pub enum ControllerEvent {
     ModelLanguages(Vec<String>),
     FallbackNotice(FallbackNotice),
     UinputUnavailable,
+    OutputFailed(OutputFailure),
     CaptureFailed(CaptureFailure),
     Error(String),
     ShowWindow,
@@ -176,6 +180,9 @@ pub enum ControllerCommand {
 
 /// Abstraction over clipboard save/copy/restore and `/dev/uinput` paste for deterministic testing.
 pub trait OutputSink: Send {
+    /// Private test sinks have no competing clipboard clients.
+    fn clipboard_matches(&mut self, _expected: &str) -> bool { true }
+    fn paste_available(&mut self) -> bool { true }
     fn save_clipboard(&mut self) -> Option<ClipboardSnapshot>;
     fn copy_text(&mut self, text: &str) -> Result<()>;
     fn restore_clipboard(&mut self, snapshot: &ClipboardSnapshot) -> Result<()>;
@@ -233,6 +240,14 @@ impl WaylandOutputSink {
 }
 
 impl OutputSink for WaylandOutputSink {
+    fn paste_available(&mut self) -> bool {
+        self.ensure_uinput().is_some()
+    }
+
+    fn clipboard_matches(&mut self, expected: &str) -> bool {
+        crate::wayland::clipboard::clipboard_matches(expected)
+    }
+
     fn save_clipboard(&mut self) -> Option<ClipboardSnapshot> {
         save_clipboard(DEFAULT_MAX_CLIPBOARD_BYTES)
     }
@@ -726,7 +741,7 @@ impl Drop for Controller {
     }
 }
 
-/// Pure helper: format transcribed text using dictionary + trailing space, push to history, and emit output.
+/// Keep the transcript available to the UI even if desktop delivery fails.
 pub fn deliver_transcript(
     model_id: &str,
     raw_text: &str,
@@ -738,55 +753,38 @@ pub fn deliver_transcript(
     sink: &mut dyn OutputSink,
     auto_paste: bool,
 ) -> Result<(Option<TranscriptEntry>, bool)> {
+    let (entry, output) = deliver_batch(
+        model_id, raw_text, duration_sec, elapsed_sec, dict, cfg, history, sink, auto_paste,
+    );
+    Ok((entry, output.success()))
+}
+
+fn deliver_batch(
+    model_id: &str,
+    raw_text: &str,
+    duration_sec: f32,
+    elapsed_sec: f32,
+    dict: &Dictionary,
+    cfg: &AppConfig,
+    history: &mut TranscriptHistory,
+    sink: &mut dyn OutputSink,
+    auto_paste: bool,
+) -> (Option<TranscriptEntry>, OutputStatus) {
     let formatted = format_output(raw_text, dict, cfg.trailing_space);
-    if formatted.trim().is_empty() {
-        return Ok((None, true));
+    let entry = history.push(model_id, &formatted, duration_sec, elapsed_sec);
+    if entry.is_none() {
+        return (None, OutputStatus::default());
     }
 
     log::info!("Transcription completed model={model_id} elapsed={elapsed_sec:.3}s");
-    let entry = history.push(model_id, &formatted, duration_sec, elapsed_sec);
-
-    let mut paste_ok = true;
-    let should_paste = auto_paste && cfg.paste_mode != PasteMode::CopyOnly;
-    let saved = if should_paste && cfg.preserve_clipboard {
-        sink.save_clipboard()
-    } else {
-        None
-    };
-
-    sink.copy_text(&formatted)?;
-    if should_paste {
-        // Give the Wayland compositor time to propagate the new clipboard selection before Ctrl+V.
-        thread::sleep(Duration::from_millis(70));
-        let with_shift = cfg.paste_mode == PasteMode::CtrlShiftV;
-        match sink.send_paste(with_shift) {
-            Ok(true) => {
-                log::info!(
-                    "auto-paste sent ({})",
-                    if with_shift { "Ctrl+Shift+V" } else { "Ctrl+V" }
-                );
-                if let Some(snap) = saved {
-                    thread::sleep(Duration::from_millis(300));
-                    let _ = sink.restore_clipboard(&snap);
-                }
-            }
-            Ok(false) => {
-                log::info!("auto-paste unavailable (/dev/uinput missing); text left in clipboard");
-                paste_ok = false;
-            }
-            Err(err) => {
-                log::warn!("Paste failed: {}, text remains in clipboard", failure(&err));
-                paste_ok = false;
-            }
-        }
-    }
-
-    Ok((entry, paste_ok))
+    let mut output = ClipboardSession::new(sink, cfg, auto_paste);
+    output.write(&formatted, None);
+    (entry, output.finish(None))
 }
 
 struct LiveStreamOutcome {
-    commits: LiveHistory,
-    paste_ok: bool,
+    text: String,
+    output: OutputStatus,
     elapsed_sec: f32,
     error: Option<String>,
     cancelled: bool,
@@ -1474,13 +1472,6 @@ impl Worker {
         let live_stream = if let Some(rx) = pcm_rx {
             let mut backend = self.backend.take().expect("backend checked present");
             let mut sink = self.output_sink.take().expect("output_sink always present");
-            let saved_clip = if self.cfg.preserve_clipboard
-                && self.cfg.paste_mode != PasteMode::CopyOnly
-            {
-                sink.save_clipboard()
-            } else {
-                None
-            };
             let req = TranscribeRequest {
                 language: effective_language(&backend.kind(), &backend.supported_languages(), &self.cfg.language),
                 context_phrases: Vec::new(),
@@ -1503,7 +1494,6 @@ impl Worker {
                         &req,
                         &dict,
                         &cfg_clone,
-                        saved_clip,
                         move |partial| on_ev(ControllerEvent::PartialText(partial)),
                     );
                     if outcome.error.is_some() {
@@ -1550,16 +1540,13 @@ impl Worker {
                     self.backend = backend;
                     self.output_sink = Some(sink);
                     self.emit(ControllerEvent::PartialText(String::new()));
-                    if !outcome.paste_ok && !self.uinput_warned {
-                        self.uinput_warned = true;
-                        self.emit(ControllerEvent::UinputUnavailable);
-                    }
+                    self.report_output(outcome.output);
                     if let Some(err) = outcome.error {
                         log::error!("Live streaming interrupted on {model_id}");
                         self.emit(ControllerEvent::Error(err));
                         self.chimes.play(ChimeKind::Error);
                     } else if !outcome.cancelled {
-                        let combined = outcome.commits.text();
+                        let combined = outcome.text;
                         if let Some(entry) =
                             self.history
                                 .push(&model_id, &combined, elapsed_rec, outcome.elapsed_sec)
@@ -1623,6 +1610,16 @@ impl Worker {
         self.set_state(ready);
     }
 
+    fn report_output(&mut self, status: OutputStatus) {
+        if status.keyboard_missing && !self.uinput_warned {
+            self.uinput_warned = true;
+            self.emit(ControllerEvent::UinputUnavailable);
+        }
+        if let Some(problem) = status.failure {
+            self.emit(ControllerEvent::OutputFailed(problem));
+        }
+    }
+
     fn run_batch_over_pcm(&mut self, pcm: &[f32], auto_paste: bool) {
         let Some(backend) = self.backend.as_mut() else {
             return;
@@ -1652,78 +1649,48 @@ impl Worker {
             context_phrases: Vec::new(),
         };
 
-        match backend.transcribe_batch(effective_pcm, &req) {
-            Ok(res) => match deliver_transcript(
-                &model_id,
-                &res.text,
-                res.duration_sec,
-                res.elapsed_sec,
-                &self.dict,
-                &self.cfg,
-                &mut self.history,
-                sink.as_mut(),
-                auto_paste,
-            ) {
-                Ok((Some(entry), paste_ok)) => {
-                    if !paste_ok && !self.uinput_warned {
-                        self.uinput_warned = true;
-                        self.emit(ControllerEvent::UinputUnavailable);
-                    }
-                    if let Ok(mut st) = self.shared.lock() {
-                        st.history_len = self.history.len();
-                    }
-                    self.emit(ControllerEvent::TranscriptCompleted(entry));
-                    self.chimes.play(ChimeKind::Done);
-                }
-                Ok((None, _)) => {}
-                Err(err) => {
-                    self.emit(ControllerEvent::Error(format!("Output failed: {err:#}")));
-                    self.chimes.play(ChimeKind::Error);
-                }
-            },
+        let (id, result) = match backend.transcribe_batch(effective_pcm, &req) {
+            Ok(result) => (model_id, result),
             Err(err) => {
-                let err_msg = format!("{err:#}");
                 log::error!("Batch transcription failed on {model_id}: {}", failure(&err));
-                // Instant hot-standby CPU fallback when a GPU worker fails mid-utterance.
-                if let Some(mut cpu) = self.standby_cpu.take() {
-                    let cpu_id = cpu.kind().id();
-                    let on_ev = Arc::clone(&self.on_event);
-                    on_ev(ControllerEvent::FallbackNotice(
-                        FallbackNotice::GpuRuntimeErrorCpuFallback {
-                            failed_model: model_id.to_string(),
-                            active: cpu_id.clone(),
-                            reason: err_msg.clone(),
-                        },
-                    ));
-                    let cpu_req = TranscribeRequest {
-                        language: effective_language(&cpu.kind(), &cpu.supported_languages(), &self.cfg.language),
-                        ..req
-                    };
-                    if let Ok(res) = cpu.transcribe_batch(effective_pcm, &cpu_req) {
-                        if let Ok((Some(entry), _)) = deliver_transcript(
-                            &cpu_id,
-                            &res.text,
-                            res.duration_sec,
-                            res.elapsed_sec,
-                            &self.dict,
-                            &self.cfg,
-                            &mut self.history,
-                            sink.as_mut(),
-                            auto_paste,
-                        ) {
-                            if let Ok(mut st) = self.shared.lock() {
-                                st.history_len = self.history.len();
-                            }
-                            on_ev(ControllerEvent::TranscriptCompleted(entry));
-                            self.chimes.play(ChimeKind::Done);
-                        }
-                    }
-                    self.standby_cpu = Some(cpu);
-                } else {
-                    self.emit(ControllerEvent::Error(err_msg));
+                let Some(cpu) = self.standby_cpu.as_mut() else {
+                    self.emit(ControllerEvent::Error(format!("{err:#}")));
                     self.chimes.play(ChimeKind::Error);
-                }
+                    return;
+                };
+                let cpu_id = cpu.kind().id();
+                let cpu_req = TranscribeRequest {
+                    language: effective_language(&cpu.kind(), &cpu.supported_languages(), &self.cfg.language),
+                    ..req
+                };
+                let result = match cpu.transcribe_batch(effective_pcm, &cpu_req) {
+                    Ok(result) => result,
+                    Err(cpu_error) => {
+                        log::error!("CPU fallback also failed: {}", failure(&cpu_error));
+                        self.emit(ControllerEvent::Error(format!("{err:#}. CPU: {cpu_error:#}")));
+                        self.chimes.play(ChimeKind::Error);
+                        return;
+                    }
+                };
+                (self.on_event)(ControllerEvent::FallbackNotice(
+                    FallbackNotice::GpuRuntimeErrorCpuFallback {
+                        failed_model: model_id, active: cpu_id.clone(), reason: format!("{err:#}"),
+                    },
+                ));
+                (cpu_id, result)
             }
+        };
+        let (entry, output) = deliver_batch(
+            &id, &result.text, result.duration_sec, result.elapsed_sec,
+            &self.dict, &self.cfg, &mut self.history, sink.as_mut(), auto_paste,
+        );
+        if let Some(entry) = entry {
+            if let Ok(mut st) = self.shared.lock() {
+                st.history_len = self.history.len();
+            }
+            self.emit(ControllerEvent::TranscriptCompleted(entry));
+            self.report_output(output);
+            self.chimes.play(ChimeKind::Done);
         }
     }
 
@@ -1811,14 +1778,10 @@ fn run_live_stream_worker<P: FnMut(String)>(
     req: &TranscribeRequest,
     dict: &Dictionary,
     cfg: &AppConfig,
-    saved_clip: Option<ClipboardSnapshot>,
     mut on_partial: P,
 ) -> LiveStreamOutcome {
     let t0 = Instant::now();
-    let mut commits = LiveHistory::default();
-    let mut paste_ok = true;
-    let mut has_pasted = false;
-    let mut prev_ended_ws = false;
+    let mut output = LiveOutput::new(sink, cfg, dict, None);
 
     let res = (|| -> Result<()> {
         if cancelled.load(Ordering::Acquire) {
@@ -1846,19 +1809,7 @@ fn run_live_stream_worker<P: FnMut(String)>(
                         on_partial(text);
                     }
                     StreamEvent::Commit(text) => {
-                        if let Some((trimmed, to_paste)) = format_live_chunk(
-                            &text,
-                            dict,
-                            cfg.trailing_space,
-                            has_pasted,
-                            prev_ended_ws,
-                        ) {
-                            saw_commit = true;
-                            commits.push(trimmed);
-                            prev_ended_ws = to_paste.ends_with(char::is_whitespace);
-                            has_pasted = true;
-                            paste_ok &= emit_commit_chunk(&to_paste, cfg.paste_mode, sink)?;
-                        }
+                        saw_commit |= output.commit(&text, Some(&cancelled));
                     }
                 }
             }
@@ -1876,39 +1827,20 @@ fn run_live_stream_worker<P: FnMut(String)>(
                 return Ok(());
             }
             if let StreamEvent::Commit(text) = ev {
-                if let Some((trimmed, to_paste)) = format_live_chunk(
-                    &text,
-                    dict,
-                    cfg.trailing_space,
-                    has_pasted,
-                    prev_ended_ws,
-                ) {
-                    commits.push(trimmed);
-                    prev_ended_ws = to_paste.ends_with(char::is_whitespace);
-                    has_pasted = true;
-                    paste_ok &= emit_commit_chunk(&to_paste, cfg.paste_mode, sink)?;
-                }
+                output.commit(&text, Some(&cancelled));
             }
         }
         on_partial(String::new());
         Ok(())
     })();
 
-    if has_pasted {
-        if let Some(snap) = saved_clip {
-            if cfg.paste_mode != PasteMode::CopyOnly {
-                thread::sleep(Duration::from_millis(250));
-            }
-            let _ = sink.restore_clipboard(&snap);
-        }
-    }
-
+    let is_cancelled = cancelled.load(Ordering::Acquire);
+    let (text, output) = output.finish(res.is_ok() && !is_cancelled);
     LiveStreamOutcome {
-        commits,
-        paste_ok,
+        text, output,
         elapsed_sec: t0.elapsed().as_secs_f32(),
         error: res.err().map(|e| format!("{e:#}")),
-        cancelled: cancelled.load(Ordering::Acquire),
+        cancelled: is_cancelled,
     }
 }
 
@@ -1929,97 +1861,27 @@ pub fn deliver_stream_pcm<P: FnMut(String)>(
     mut on_partial: P,
 ) -> Result<(Option<TranscriptEntry>, bool)> {
     let t0 = Instant::now();
-    let saved_clip = pre_saved_clipboard.or_else(|| {
-        if cfg.preserve_clipboard && cfg.paste_mode != PasteMode::CopyOnly {
-            sink.save_clipboard()
-        } else {
-            None
-        }
-    });
-
-    let mut commits = LiveHistory::default();
-    let mut paste_ok = true;
-    let mut has_pasted = false;
-    let mut prev_ended_ws = false;
-
+    let mut output = LiveOutput::new(sink, cfg, dict, pre_saved_clipboard);
     let res = (|| -> Result<()> {
         let mut stream = backend.start_stream(req)?;
         for chunk in pcm.chunks(1600) {
             for ev in stream.push(chunk)? {
                 match ev {
                     StreamEvent::Partial(text) => on_partial(text),
-                    StreamEvent::Commit(text) => {
-                        if let Some((trimmed, to_paste)) = format_live_chunk(
-                            &text,
-                            dict,
-                            cfg.trailing_space,
-                            has_pasted,
-                            prev_ended_ws,
-                        ) {
-                            commits.push(trimmed);
-                            prev_ended_ws = to_paste.ends_with(char::is_whitespace);
-                            has_pasted = true;
-                            paste_ok &= emit_commit_chunk(&to_paste, cfg.paste_mode, sink)?;
-                        }
-                    }
+                    StreamEvent::Commit(text) => { output.commit(&text, None); }
                 }
             }
         }
         for ev in stream.finish()? {
             if let StreamEvent::Commit(text) = ev {
-                if let Some((trimmed, to_paste)) = format_live_chunk(
-                    &text,
-                    dict,
-                    cfg.trailing_space,
-                    has_pasted,
-                    prev_ended_ws,
-                ) {
-                    commits.push(trimmed);
-                    prev_ended_ws = to_paste.ends_with(char::is_whitespace);
-                    has_pasted = true;
-                    paste_ok &= emit_commit_chunk(&to_paste, cfg.paste_mode, sink)?;
-                }
+                output.commit(&text, None);
             }
         }
         Ok(())
     })();
 
-    if has_pasted {
-        if let Some(snap) = saved_clip {
-            if cfg.paste_mode != PasteMode::CopyOnly {
-                thread::sleep(Duration::from_millis(250));
-            }
-            let _ = sink.restore_clipboard(&snap);
-        }
-    }
-
+    let (combined, status) = output.finish(res.is_ok());
     res?;
-    let combined = commits.text();
-    let elapsed = t0.elapsed().as_secs_f32();
-    let entry = history.push(model_id, &combined, dur_override, elapsed);
-    Ok((entry, paste_ok))
-}
-
-fn emit_commit_chunk(text: &str, paste_mode: PasteMode, sink: &mut dyn OutputSink) -> Result<bool> {
-    sink.copy_text(text)?;
-    if paste_mode == PasteMode::CopyOnly {
-        return Ok(true);
-    }
-    thread::sleep(Duration::from_millis(70));
-    let with_shift = paste_mode == PasteMode::CtrlShiftV;
-    match sink.send_paste(with_shift) {
-        Ok(ok) => {
-            if ok {
-                log::info!(
-                    "live auto-paste sent ({})",
-                    if with_shift { "Ctrl+Shift+V" } else { "Ctrl+V" }
-                );
-            }
-            Ok(ok)
-        }
-        Err(err) => {
-            log::warn!("Live paste failed: {}", failure(&err));
-            Ok(false)
-        }
-    }
+    let entry = history.push(model_id, &combined, dur_override, t0.elapsed().as_secs_f32());
+    Ok((entry, status.success()))
 }

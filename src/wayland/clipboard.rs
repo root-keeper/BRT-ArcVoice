@@ -77,3 +77,14 @@ fn copy_bytes(mime: &str, bytes: &[u8]) -> Result<()> {
     )
     .context("copy to Wayland clipboard via wl-copy")
 }
+
+/// Check a known UTF-8 selection immediately before paste or restoration.
+/// A read failure, a different MIME type or any changed byte loses ownership.
+pub fn clipboard_matches(expected: &str) -> bool {
+    helper_process::read(
+        Command::new("wl-paste").args(["--no-newline", "--type", "text/plain;charset=utf-8"]),
+        HELPER_TIMEOUT,
+        expected.len().max(1),
+    )
+    .is_ok_and(|bytes| bytes == expected.as_bytes())
+}

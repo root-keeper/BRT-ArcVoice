@@ -28,7 +28,8 @@ use arc_voice::ui::i18n::{STRINGS_EN, STRINGS_RU, UiLang};
 use arc_voice::ui::tray::{ICON_READY_PNG, ICON_REC_PNG, decode_png_to_ksni_icon};
 use arc_voice::wayland::clipboard::ClipboardSnapshot;
 use arc_voice::wayland::shortcuts::{
-    AUTOSTART_DESKTOP_NAME, DESKTOP_ICON, TOGGLE_DESKTOP_NAME, install_kde_shortcut_in, set_autostart_in,
+    AUTOSTART_DESKTOP_NAME, DESKTOP_ICON, TOGGLE_DESKTOP_NAME, install_kde_shortcut_in,
+    set_autostart_in,
 };
 use std::fs;
 use std::sync::{Arc, Mutex};
@@ -42,11 +43,24 @@ struct MockSinkState {
     pastes: Vec<bool>,
     restores: Vec<ClipboardSnapshot>,
     current: Option<ClipboardSnapshot>,
+    keyboard_missing: bool,
+    copy_failure: bool,
+    replace_before_keys: bool,
+    replace_after_keys: bool,
 }
 
 struct MockOutputSink(Arc<Mutex<MockSinkState>>);
 
 impl OutputSink for MockOutputSink {
+    fn clipboard_matches(&mut self, text: &str) -> bool {
+        self.0
+            .lock()
+            .unwrap()
+            .current
+            .as_ref()
+            .is_some_and(|s| s.bytes == text.as_bytes())
+    }
+
     fn save_clipboard(&mut self) -> Option<ClipboardSnapshot> {
         let mut st = self.0.lock().unwrap();
         st.saves += 1;
@@ -55,6 +69,12 @@ impl OutputSink for MockOutputSink {
 
     fn copy_text(&mut self, text: &str) -> anyhow::Result<()> {
         let mut st = self.0.lock().unwrap();
+        anyhow::ensure!(!st.copy_failure, "simulated clipboard failure");
+        let text = if st.replace_before_keys {
+            "new selection"
+        } else {
+            text
+        };
         st.copies.push(text.to_string());
         st.current = Some(ClipboardSnapshot {
             mime: "text/plain;charset=utf-8".to_string(),
@@ -71,7 +91,14 @@ impl OutputSink for MockOutputSink {
     }
 
     fn send_paste(&mut self, with_shift: bool) -> anyhow::Result<bool> {
-        self.0.lock().unwrap().pastes.push(with_shift);
+        let mut st = self.0.lock().unwrap();
+        if st.keyboard_missing {
+            return Ok(false);
+        }
+        st.pastes.push(with_shift);
+        if st.replace_after_keys {
+            st.current = Some(clip("new selection"));
+        }
         Ok(true)
     }
 }
@@ -104,7 +131,10 @@ impl AsrBackend for MockAsrBackend {
         })
     }
 
-    fn start_stream(&mut self, _req: &TranscribeRequest) -> anyhow::Result<Box<dyn AsrStream + '_>> {
+    fn start_stream(
+        &mut self,
+        _req: &TranscribeRequest,
+    ) -> anyhow::Result<Box<dyn AsrStream + '_>> {
         Ok(Box::new(MockStream {
             events: self.stream_events.clone(),
             pushed: false,
@@ -202,9 +232,13 @@ fn kde_shortcut_and_autostart_desktop_entry_generation() {
     let apps_dir = dir.path().join("applications");
     let autostart_dir = dir.path().join("autostart");
 
-    let sc_path =
-        install_kde_shortcut_in(&apps_dir, "/usr/bin/arc-voice --toggle", DESKTOP_ICON, false)
-            .unwrap();
+    let sc_path = install_kde_shortcut_in(
+        &apps_dir,
+        "/usr/bin/arc-voice --toggle",
+        DESKTOP_ICON,
+        false,
+    )
+    .unwrap();
     assert!(sc_path.ends_with(TOGGLE_DESKTOP_NAME));
     let sc_text = fs::read_to_string(&sc_path).unwrap();
     assert!(sc_text.contains("Icon=org.byret.ArcVoice\n"));
@@ -242,7 +276,7 @@ fn model_availability_and_mode_capability_rules() {
 
     let whisper = xdg.models_dir.join("whisper-large-v3-turbo-fp16-ov");
     fs::create_dir_all(&whisper).unwrap();
-    models::whisper(&whisper,4);
+    models::whisper(&whisper, 4);
 
     let cfg = AppConfig {
         active_model: "whisper-turbo".to_string(),
@@ -256,7 +290,10 @@ fn model_availability_and_mode_capability_rules() {
         list_installed_tinyasr_packs(&cfg, &xdg),
         vec!["en-ru-uk".to_string(), "fr-de".to_string()]
     );
-    assert!(is_valid_model_dir(&ModelKind::WhisperLargeV3Turbo, &whisper));
+    assert!(is_valid_model_dir(
+        &ModelKind::WhisperLargeV3Turbo,
+        &whisper
+    ));
     assert_eq!(
         resolve_model_dir(&ModelKind::WhisperLargeV3Turbo, &cfg, &xdg),
         Some(whisper)
@@ -428,9 +465,19 @@ fn controller_mock_pipeline_batch_cancel_file_and_realtime_stream() {
     assert_eq!(s_entry.unwrap().text, "Wayland финал");
     {
         let st = stream_state.lock().unwrap();
-        assert_eq!(st.saves, 1, "clipboard must be saved ONCE per stream session");
-        assert_eq!(st.copies, vec!["Wayland ".to_string(), "финал ".to_string()]);
-        assert_eq!(st.restores.len(), 1, "clipboard must be restored ONCE per stream session");
+        assert_eq!(
+            st.saves, 1,
+            "clipboard must be saved ONCE per stream session"
+        );
+        assert_eq!(
+            st.copies,
+            vec!["Wayland ".to_string(), "финал ".to_string()]
+        );
+        assert_eq!(
+            st.restores.len(),
+            1,
+            "clipboard must be restored ONCE per stream session"
+        );
         assert_eq!(st.current.as_ref().unwrap().bytes, b"KEEP");
     }
 
@@ -514,14 +561,26 @@ fn dict_editor_crud_validation_and_persistence() {
     assert!(upsert_rule_from_form(&mut dict, None, "[bad", "X", false, false, true).is_err());
 
     // Edit existing rule
-    upsert_rule_from_form(&mut dict, Some(&id), "гигаам", "GigaAM-v3", false, true, false).unwrap();
+    upsert_rule_from_form(
+        &mut dict,
+        Some(&id),
+        "гигаам",
+        "GigaAM-v3",
+        false,
+        true,
+        false,
+    )
+    .unwrap();
     assert_eq!(format_output("тест гигаам", &dict, false), "тест GigaAM-v3");
 
     // Disable & persist & reload
     assert!(dict.set_enabled(&id, false));
     dict.save_to_file(&path).unwrap();
     let reloaded = Dictionary::load_from_file(&path);
-    assert_eq!(format_output("тест гигаам", &reloaded, false), "тест гигаам");
+    assert_eq!(
+        format_output("тест гигаам", &reloaded, false),
+        "тест гигаам"
+    );
     assert_eq!(reloaded.rules.len(), 1);
 }
 
@@ -610,4 +669,177 @@ fn desktop_helpers_reject_links_foreign_files_and_injected_keys() {
     assert!(set_autostart_in(dir.path(), false, "arc-voice", icon).is_err());
     assert!(set_autostart_in(dir.path(), true, "arc-voice", icon).is_err());
     assert_eq!(fs::read_to_string(auto).unwrap(), "foreign entry");
+}
+
+fn clip(text: &str) -> ClipboardSnapshot {
+    ClipboardSnapshot {
+        mime: "text/plain;charset=utf-8".into(),
+        bytes: text.as_bytes().to_vec(),
+    }
+}
+
+fn batch_with_clipboard(state: MockSinkState) -> (String, MockSinkState) {
+    let sink = Arc::new(Mutex::new(state));
+    let entry = deliver_transcript(
+        "tinyasr:en-ru-uk",
+        "dictation",
+        1.0,
+        0.1,
+        &Dictionary::default(),
+        &AppConfig::default(),
+        &mut TranscriptHistory::default(),
+        &mut MockOutputSink(sink.clone()),
+        true,
+    )
+    .unwrap()
+    .0
+    .unwrap();
+    (
+        entry.text,
+        Arc::into_inner(sink).unwrap().into_inner().unwrap(),
+    )
+}
+
+#[test]
+fn user_clipboard_changes_must_not_be_pasted_or_overwritten_by_restore() {
+    for before in [true, false] {
+        let (entry, st) = batch_with_clipboard(MockSinkState {
+            current: Some(clip("initial")),
+            replace_before_keys: before,
+            replace_after_keys: !before,
+            ..Default::default()
+        });
+        assert_eq!(entry, "dictation");
+        assert_eq!(st.pastes.len(), usize::from(!before));
+        assert!(st.restores.is_empty());
+        assert_eq!(st.current, Some(clip("new selection")));
+    }
+}
+
+#[test]
+fn copy_failure_preserves_a_displayable_history_entry() {
+    let (entry, st) = batch_with_clipboard(MockSinkState {
+        copy_failure: true,
+        current: Some(clip("initial")),
+        ..Default::default()
+    });
+    assert_eq!(entry, "dictation");
+    assert!(st.pastes.is_empty());
+    assert_eq!(st.current, Some(clip("initial")));
+}
+
+#[test]
+fn live_copy_only_or_unavailable_keyboard_keeps_the_complete_transcript() {
+    for paste_mode in [PasteMode::CtrlV, PasteMode::CopyOnly] {
+        let sink = Arc::new(Mutex::new(MockSinkState {
+            keyboard_missing: true,
+            current: Some(clip("before")),
+            ..Default::default()
+        }));
+        let mut backend = MockAsrBackend {
+            kind: ModelKind::TinyAsr {
+                pack_id: "en-ru-uk".into(),
+            },
+            batch_text: String::new(),
+            stream_events: vec![StreamEvent::Commit("начало".into())],
+        };
+        let (entry, success) = deliver_stream_pcm(
+            "tinyasr:en-ru-uk",
+            &mut backend,
+            &[0.2; 1600],
+            0.1,
+            &TranscribeRequest::default(),
+            &Dictionary::default(),
+            &AppConfig {
+                paste_mode,
+                ..AppConfig::default()
+            },
+            &mut TranscriptHistory::default(),
+            &mut MockOutputSink(sink.clone()),
+            None,
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(success, paste_mode == PasteMode::CopyOnly);
+        assert_eq!(entry.unwrap().text, "начало финал");
+        let st = sink.lock().unwrap();
+        assert!(st.restores.is_empty());
+        assert_eq!(st.current, Some(clip("начало финал")));
+    }
+}
+
+#[test]
+#[ignore = "requires a disposable compositor, no input devices and wl-clipboard"]
+fn isolated_wayland_paste_respects_external_copies_and_exact_utf8() {
+    use arc_voice::wayland::clipboard as wl;
+    use std::path::Path;
+    assert!(!Path::new("/dev/uinput").exists());
+    assert!(!Path::new("/dev/snd").exists());
+    assert_eq!(
+        std::env::var("ARCVOICE_TEST_ISOLATED_WAYLAND").as_deref(),
+        Ok("1")
+    );
+
+    struct WaylandFixture {
+        paste: Vec<String>,
+        change_after: bool,
+    }
+
+    impl OutputSink for WaylandFixture {
+        fn clipboard_matches(&mut self, text: &str) -> bool {
+            wl::clipboard_matches(text)
+        }
+
+        fn save_clipboard(&mut self) -> Option<ClipboardSnapshot> {
+            wl::save_clipboard(wl::DEFAULT_MAX_CLIPBOARD_BYTES)
+        }
+
+        fn copy_text(&mut self, text: &str) -> anyhow::Result<()> {
+            wl::copy_text(text)
+        }
+
+        fn restore_clipboard(&mut self, saved: &ClipboardSnapshot) -> anyhow::Result<()> {
+            wl::restore_clipboard(saved)
+        }
+
+        fn send_paste(&mut self, _: bool) -> anyhow::Result<bool> {
+            let current = self.save_clipboard().expect("expected text");
+            self.paste.push(String::from_utf8(current.bytes)?);
+            if self.change_after {
+                wl::copy_text("separate user copy")?;
+            }
+            Ok(true)
+        }
+    }
+
+    let original = "ü & $0\nИсходный текст\n";
+    for change_after in [false, true] {
+        wl::copy_text(original).unwrap();
+        assert!(wl::clipboard_matches(original));
+        assert!(!wl::clipboard_matches(original.trim()));
+        assert!(wl::save_clipboard(original.len() - 1).is_none());
+        let mut sink = WaylandFixture {
+            paste: Vec::new(),
+            change_after,
+        };
+        let (_, delivered) = deliver_transcript(
+            "test",
+            "Привет!",
+            1.0,
+            0.1,
+            &Dictionary::default(),
+            &AppConfig::default(),
+            &mut TranscriptHistory::default(),
+            &mut sink,
+            true,
+        )
+        .unwrap();
+        assert!(delivered);
+        assert_eq!(sink.paste, ["Привет!"]);
+        assert!(wl::clipboard_matches(if change_after {
+            "separate user copy"
+        } else {
+            original
+        }));
+    }
 }
