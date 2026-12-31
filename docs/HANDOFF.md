@@ -2,7 +2,7 @@
 
 **2026-12-31 · Development resumed · Stage 2 IN PROGRESS · Release NO-GO**
 
-Continue in the existing checkout on `release/v4.1.0`. `da7950a` Private Sway tested async shortcut registration, slow helpers, hotplug, autostart rollback and copy recovery. Settings now publish atomically (28a8a6e). Offline suite `desktop-suite2.log` passed 114 tests with 25 ignored. **Next step** — Measure SpinRow writes and quit-time flushing, remove the C API warning and reconcile packaging and documentation in AUD-021. No 4.1 package or release gate accepted. See Section H for current item statuses. The original transfer notes below record the starting environment and historical evidence.
+Continue in the existing checkout on `release/v4.1.0`. `dae9254` spin4/5.log counted 10 → 1 config publications and verified a pending save on quit. The TinyASR C API metadata build and the default warning check passed (f695d37). A failed parallel cache test exposed AUD-026. Fixed it and repeated the library suite 20 times. Offline suite `settings-suite2.log` passed 115 tests with 25 ignored. **Next step** — Pin a reproducible Arch source archive, refresh setup and architecture documentation and proceed to the independent baseline recheck. No 4.1 package or release gate accepted. See Section H for current item statuses. The original transfer notes below record the starting environment and historical evidence.
 
 ## Resume in this checkout
 
