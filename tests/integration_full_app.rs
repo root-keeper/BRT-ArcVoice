@@ -494,3 +494,104 @@ fn fresh_inventory_activates_cpu_or_gpu_in_either_install_order_and_recovers_on_
         controller.shutdown();
     }
 }
+
+#[test]
+fn disconnected_audio_never_transcribes_incomplete_batch_or_stops_the_next_session() {
+    use arc_voice::controller::CaptureFailure;
+    let dir = tempdir().unwrap();
+    let cfg = AppConfig {
+        active_model: "tinyasr:en-ru-uk".into(),
+        transcription_mode: TranscriptionMode::Batch,
+        paste_mode: PasteMode::CopyOnly,
+        chimes_muted: true,
+        ..Default::default()
+    };
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (events, received) = std::sync::mpsc::channel();
+    let sink = Arc::new(Mutex::new(FullSinkState::default()));
+    let mut ctrl = Controller::spawn_with_all_hooks(
+        setup_sandbox(dir.path()),
+        cfg,
+        Dictionary::default(),
+        Box::new(|kind, _, _, _| Ok(Box::new(DummyBackend(kind.clone())))),
+        Box::new(FullSink(sink.clone())),
+        Box::new(move |req, _| {
+            assert!(req.retain_pcm);
+            tx.send(req.interrupted).unwrap();
+            Ok(Box::new(DummyCap))
+        }),
+        false,
+        None,
+        move |ev| { events.send(ev).unwrap(); },
+    );
+    let limit = Duration::from_secs(3);
+    ctrl.send(ControllerCommand::Start);
+    let stale = rx.recv_timeout(limit).unwrap();
+    ctrl.send(ControllerCommand::Cancel);
+    ctrl.send(ControllerCommand::Start);
+    let current = rx.recv_timeout(limit).unwrap();
+    stale();
+    ctrl.send(ControllerCommand::ShowWindow);
+    while !matches!(received.recv_timeout(limit).unwrap(), ControllerEvent::ShowWindow) {}
+    assert!(ctrl.status().state.is_recording());
+    current();
+    wait_for(limit, || matches!(ctrl.status().state, EngineState::Ready { .. }));
+    assert!(received.try_iter().any(|e| matches!(e, ControllerEvent::CaptureFailed(CaptureFailure::InputLost))));
+    assert!(sink.lock().unwrap().copies.is_empty());
+    assert_eq!(ctrl.status().history_len, 0);
+    ctrl.send(ControllerCommand::Start);
+    let _next = rx.recv_timeout(limit).unwrap();
+    ctrl.send(ControllerCommand::Stop);
+    wait_for(limit, || ctrl.status().history_len == 1);
+    ctrl.shutdown();
+}
+
+#[test]
+fn live_overrun_and_decoder_failure_stop_capture_without_waiting_for_user_input() {
+    use arc_voice::controller::CaptureFailure;
+    for overload in [true, false] {
+        let dir = tempdir().unwrap();
+        let cfg = AppConfig {
+            active_model: "tinyasr:en-ru-uk".into(),
+            transcription_mode: TranscriptionMode::RealTime,
+            paste_mode: PasteMode::CopyOnly,
+            chimes_muted: true,
+            ..Default::default()
+        };
+        let (events, received) = std::sync::mpsc::channel();
+        let mut ctrl = Controller::spawn_with_all_hooks(
+            setup_sandbox(dir.path()),
+            cfg,
+            Dictionary::default(),
+            Box::new(|kind, _, _, _| Ok(Box::new(DummyBackend(kind.clone())))),
+            Box::new(FullSink(Arc::default())),
+            Box::new(move |req, mut chunk| {
+                assert!(!req.retain_pcm);
+                if overload {
+                    for _ in 0..200 {
+                        chunk(&[0.1; 1024]);
+                    }
+                }
+                Ok(Box::new(DummyCap))
+            }),
+            false,
+            None,
+            move |ev| { events.send(ev).unwrap(); },
+        );
+        ctrl.send(ControllerCommand::Start);
+        let limit = Duration::from_secs(3);
+        loop {
+            match received.recv_timeout(limit).unwrap() {
+                ControllerEvent::Error(message) if !overload => {
+                    assert!(message.contains("does not support live"));
+                    break;
+                }
+                ControllerEvent::CaptureFailed(CaptureFailure::Overloaded) if overload => break,
+                _ => {}
+            }
+        }
+        wait_for(limit, || matches!(ctrl.status().state, EngineState::Ready { .. }));
+        assert_eq!(ctrl.status().history_len, 0);
+        ctrl.shutdown();
+    }
+}

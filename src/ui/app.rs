@@ -1715,6 +1715,13 @@ impl Component for ArcVoiceApp {
                         .set_title(self.strings.lbl_banner_uinput_missing);
                     self.widgets.banner.set_revealed(true);
                 }
+                ControllerEvent::CaptureFailed(problem) => {
+                    use crate::controller::CaptureFailure;
+                    self.toast(match problem {
+                        CaptureFailure::InputLost => self.strings.err_capture_lost,
+                        CaptureFailure::Overloaded => self.strings.err_capture_overload,
+                    });
+                }
                 ControllerEvent::Error(err) => {
                     self.toast(&err);
                 }

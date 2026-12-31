@@ -4,6 +4,9 @@
 //! Decoupled headless engine coordinator connecting ASR backends, audio capture, VAD,
 //! replacement dictionary, clipboard/uinput output, and in-memory transcript history.
 
+mod live_input;
+pub use live_input::CaptureFailure;
+use live_input::{LiveHistory, LiveInput, Session};
 use crate::asr::gigaam_backend::GigaAmOpenVinoBackend;
 use crate::asr::gpu_worker::{GpuWorkerBackend, resolve_worker_exe};
 use crate::asr::openvino_rt::{
@@ -12,7 +15,7 @@ use crate::asr::openvino_rt::{
 use crate::asr::tinyasr_backend::TinyAsrBackend;
 use crate::asr::whisper_backend::WhisperOpenVinoBackend;
 use crate::asr::{AsrBackend, ExecutionDevice, ModelKind, StreamEvent, TranscribeRequest, capabilities_for};
-use crate::audio::capture::{AudioCaptureHandle, PipeWireCapture, compute_rms};
+use crate::audio::capture::{AudioCaptureHandle, CaptureRequest, PipeWireCapture, compute_rms};
 use crate::audio::chimes::{ChimeKind, ChimePlayer};
 use crate::audio::file_decode::decode_audio_file;
 use crate::audio::vad::{DEFAULT_VAD_THRESHOLD, SileroVad};
@@ -146,6 +149,7 @@ pub enum ControllerEvent {
     ModelLanguages(Vec<String>),
     FallbackNotice(FallbackNotice),
     UinputUnavailable,
+    CaptureFailed(CaptureFailure),
     Error(String),
     ShowWindow,
     QuitRequested,
@@ -157,6 +161,7 @@ pub enum ControllerCommand {
     Toggle,
     Start,
     Stop,
+    EndCapture(Arc<()>),
     Cancel,
     TranscribeFile(PathBuf),
     SwitchModel(String),
@@ -257,15 +262,15 @@ pub type BackendFactory = Box<
 
 /// Factory hook for creating audio capture sessions (injectable for offline & E2E streaming tests).
 pub type CaptureFactory = Box<
-    dyn Fn(Option<&str>, Box<dyn FnMut(&[f32]) + Send>) -> Result<Box<dyn AudioCaptureHandle>>
+    dyn Fn(CaptureRequest<'_>, Box<dyn FnMut(&[f32]) + Send>) -> Result<Box<dyn AudioCaptureHandle>>
         + Send
         + Sync,
 >;
 
 /// Default production capture factory backed by PipeWire `pw-record`.
 pub fn default_capture_factory() -> CaptureFactory {
-    Box::new(|target, mut on_chunk| {
-        let cap = PipeWireCapture::start(target, move |chunk| on_chunk(chunk))?;
+    Box::new(|request, on_chunk| {
+        let cap = PipeWireCapture::start(request, on_chunk)?;
         Ok(Box::new(cap))
     })
 }
@@ -779,7 +784,7 @@ pub fn deliver_transcript(
 }
 
 struct LiveStreamOutcome {
-    commits: Vec<String>,
+    commits: LiveHistory,
     paste_ok: bool,
     elapsed_sec: f32,
     error: Option<String>,
@@ -798,6 +803,7 @@ struct PendingModelLoad {
 }
 
 struct ActiveCapture {
+    session: Session,
     capture: Box<dyn AudioCaptureHandle>,
     started: Instant,
     model_id: String,
@@ -1248,6 +1254,13 @@ impl Worker {
                     self.stop_recording();
                 }
             }
+            ControllerCommand::EndCapture(token) => {
+                if self.active_capture.as_ref().is_some_and(|active| {
+                    Arc::ptr_eq(&active.session.token, &token)
+                }) {
+                    self.stop_recording();
+                }
+            }
             ControllerCommand::Cancel => self.cancel_recording(),
             ControllerCommand::TranscribeFile(path) => self.transcribe_file(&path),
             ControllerCommand::SwitchModel(model_id) => {
@@ -1377,9 +1390,10 @@ impl Worker {
 
         let started = Instant::now();
         let on_event_tick = Arc::clone(&self.on_event);
-        let last_tick = Arc::new(Mutex::new(Instant::now() - Duration::from_millis(100)));
-        let auto_stop_sent = Arc::new(AtomicBool::new(false));
-        let auto_stop_tx = self.self_tx.clone();
+        let mut last_tick = Instant::now() - Duration::from_millis(100);
+        let mut auto_stop_sent = false;
+        let session = Session::new(self.self_tx.clone());
+        let auto_stop = session.clone();
         let pause_ms = self.cfg.vad_auto_stop_pause_ms.max(400);
         let req_silence = pause_ms.div_ceil(32).max(1) as usize;
 
@@ -1395,29 +1409,26 @@ impl Worker {
             None
         };
 
-        let (pcm_tx, pcm_rx) = if use_live_stream {
-            let (tx, rx) = mpsc::channel::<Vec<f32>>();
+        let (mut pcm_tx, pcm_rx) = if use_live_stream {
+            let (tx, rx) = LiveInput::new(session.clone());
             (Some(tx), Some(rx))
         } else {
             (None, None)
         };
 
         let capture_cb: Box<dyn FnMut(&[f32]) + Send> = Box::new(move |chunk: &[f32]| {
-            if let Some(tx) = &pcm_tx {
-                let _ = tx.send(chunk.to_vec());
+            if let Some(input) = &mut pcm_tx {
+                input.push(chunk);
             }
-            let rms = compute_rms(chunk);
-            if let Ok(mut last) = last_tick.lock() {
-                if last.elapsed() >= Duration::from_millis(50) {
-                    *last = Instant::now();
-                    on_event_tick(ControllerEvent::RecordingTick {
-                        elapsed_sec: started.elapsed().as_secs_f32(),
-                        rms,
-                    });
-                }
+            if last_tick.elapsed() >= Duration::from_millis(50) {
+                last_tick = Instant::now();
+                on_event_tick(ControllerEvent::RecordingTick {
+                    elapsed_sec: started.elapsed().as_secs_f32(),
+                    rms: compute_rms(chunk),
+                });
             }
             if let Some(vad) = &vad_shared {
-                if !auto_stop_sent.load(Ordering::Acquire) {
+                if !auto_stop_sent {
                     auto_buf.extend_from_slice(chunk);
                     while auto_buf.len() >= crate::audio::vad::VAD_CHUNK_SAMPLES {
                         let frame: Vec<f32> = auto_buf
@@ -1429,8 +1440,8 @@ impl Worker {
                         } else if speech_seen >= 2 {
                             silence_seen += 1;
                             if silence_seen >= req_silence {
-                                auto_stop_sent.store(true, Ordering::Release);
-                                let _ = auto_stop_tx.send(ControllerCommand::Stop);
+                                auto_stop_sent = true;
+                                auto_stop.finish();
                                 break;
                             }
                         }
@@ -1439,7 +1450,13 @@ impl Worker {
             }
         });
 
-        let capture = match (self.capture_factory)(self.cfg.microphone.as_deref(), capture_cb) {
+        let interrupted = session.clone();
+        let request = CaptureRequest {
+            source: self.cfg.microphone.as_deref(),
+            retain_pcm: !use_live_stream,
+            interrupted: Box::new(move || interrupted.fail(CaptureFailure::InputLost)),
+        };
+        let capture = match (self.capture_factory)(request, capture_cb) {
             Ok(cap) => cap,
             Err(err) => {
                 if self.pending_load.is_some() {
@@ -1470,7 +1487,8 @@ impl Worker {
             let dict = self.dict.clone();
             let cfg_clone = self.cfg.clone();
             let on_ev = Arc::clone(&self.on_event);
-            let cancelled = Arc::new(AtomicBool::new(false));
+            let worker_session = session.clone();
+            let cancelled = session.cancelled.clone();
             let cancelled_thr = Arc::clone(&cancelled);
 
             let join = thread::Builder::new()
@@ -1487,6 +1505,9 @@ impl Worker {
                         saved_clip,
                         move |partial| on_ev(ControllerEvent::PartialText(partial)),
                     );
+                    if outcome.error.is_some() {
+                        worker_session.finish();
+                    }
                     (Some(backend), sink, outcome)
                 })
                 .expect("spawn arcvoice-live-stream thread");
@@ -1497,6 +1518,7 @@ impl Worker {
         };
 
         self.active_capture = Some(ActiveCapture {
+            session,
             capture,
             started,
             model_id: model_id.clone(),
@@ -1536,7 +1558,7 @@ impl Worker {
                         self.emit(ControllerEvent::Error(err));
                         self.chimes.play(ChimeKind::Error);
                     } else if !outcome.cancelled {
-                        let combined = outcome.commits.join(" ");
+                        let combined = outcome.commits.text();
                         if let Some(entry) =
                             self.history
                                 .push(&model_id, &combined, elapsed_rec, outcome.elapsed_sec)
@@ -1561,7 +1583,14 @@ impl Worker {
                 self.last_activity = Instant::now();
                 return;
             }
-            self.run_batch_over_pcm(&pcm, true);
+            if active.session.failure().is_none() {
+                self.run_batch_over_pcm(&pcm, true);
+            }
+        }
+        if let Some(problem) = active.session.failure() {
+            log::warn!("Capture interrupted: {problem:?}");
+            self.emit(ControllerEvent::CaptureFailed(problem));
+            self.chimes.play(ChimeKind::Error);
         }
 
         self.last_activity = Instant::now();
@@ -1781,15 +1810,19 @@ fn run_live_stream_worker<P: FnMut(String)>(
     mut on_partial: P,
 ) -> LiveStreamOutcome {
     let t0 = Instant::now();
-    let mut commits = Vec::new();
+    let mut commits = LiveHistory::default();
     let mut paste_ok = true;
     let mut has_pasted = false;
     let mut prev_ended_ws = false;
 
     let res = (|| -> Result<()> {
+        if cancelled.load(Ordering::Acquire) {
+            return Ok(());
+        }
         let mut stream = backend.start_stream(req)?;
         while let Ok(mut batch) = pcm_rx.recv() {
-            while let Ok(more) = pcm_rx.try_recv() {
+            while batch.len() < 4096 {
+                let Ok(more) = pcm_rx.try_recv() else { break };
                 batch.extend(more);
             }
             if cancelled.load(Ordering::Acquire) {
@@ -1799,6 +1832,9 @@ fn run_live_stream_worker<P: FnMut(String)>(
             let mut saw_partial = false;
             let mut saw_commit = false;
             for ev in events {
+                if cancelled.load(Ordering::Acquire) {
+                    return Ok(());
+                }
                 match ev {
                     StreamEvent::Partial(text) => {
                         saw_partial = true;
@@ -1831,6 +1867,9 @@ fn run_live_stream_worker<P: FnMut(String)>(
         }
 
         for ev in stream.finish()? {
+            if cancelled.load(Ordering::Acquire) {
+                return Ok(());
+            }
             if let StreamEvent::Commit(text) = ev {
                 if let Some((trimmed, to_paste)) = format_live_chunk(
                     &text,
@@ -1893,7 +1932,7 @@ pub fn deliver_stream_pcm<P: FnMut(String)>(
         }
     });
 
-    let mut commits = Vec::new();
+    let mut commits = LiveHistory::default();
     let mut paste_ok = true;
     let mut has_pasted = false;
     let mut prev_ended_ws = false;
@@ -1950,7 +1989,7 @@ pub fn deliver_stream_pcm<P: FnMut(String)>(
     }
 
     res?;
-    let combined = commits.join(" ");
+    let combined = commits.text();
     let elapsed = t0.elapsed().as_secs_f32();
     let entry = history.push(model_id, &combined, dur_override, elapsed);
     Ok((entry, paste_ok))
