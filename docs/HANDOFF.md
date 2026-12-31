@@ -2,7 +2,7 @@
 
 **2026-12-31 · Development resumed · Stage 2 IN PROGRESS · Release NO-GO**
 
-Continue in the existing checkout on `release/v4.1.0`. `20747c9` The private GUI log now records resolution, recovery and failures without recording input paths, transcript text, credentials or arbitrary third-party log messages. Offline suite `diagnostics-final.log` passed 93 tests with 20 ignored. **Next step** — Compare bounded shapes and mask-aware GigaAM encoding on B580 against the unpadded reference and address Whisper silence. No 4.1 package or release gate accepted. See Section H for current item statuses. The original transfer notes below record the starting environment and historical evidence.
+Continue in the existing checkout on `release/v4.1.0`. `0087fe9` Whisper Turbo silence and quiet-speech tests passed on B580 in Batch and Live with and without VAD. The first GigaAM cold regression reproduced 316 files. Offline suite `silent-guard-suite.log` passed 94 tests with 21 ignored. **Next step** — Integrate and verify the mask-aware GigaAM encoder trial, then add managed cache leases and cleanup. No 4.1 package or release gate accepted. See Section H for current item statuses. The original transfer notes below record the starting environment and historical evidence.
 
 ## Resume in this checkout
 
