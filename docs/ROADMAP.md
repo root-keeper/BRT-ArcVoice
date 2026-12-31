@@ -2,7 +2,7 @@
 
 **Development resumed · 2026-12-31 · Stage 1 IN PROGRESS · Release blocked**
 
-`dcaf12b` The configured GigaAM CLI produced both reference phrases without directory flags. Outer GUI selection and restart passed again in outer-load.log. Offline suite `import-cli-suite.log` passed 77 tests with 19 ignored. Next step — Implement pinned TinyASR onboarding, transactions, managed deletion and live dialog inventory.
+`302643e` Pinned TinyASR transaction tests covered cancellation, resume, digest and gzip failures and receipt-based deletion. Offline suite `tiny-suite.log` passed 82 tests with 19 ignored. Next step — Connect the application transfer service, scoped settings and catalog to Model Manager.
 
 [Resume instructions](HANDOFF.md) · [Current defect and feature register](v4.1_features.md#section-h--410-execution-record) · [Original release gates](v4.1_features.md#section-g-sequential-v410-stabilization-plan--mandatory-release-gates)
 
