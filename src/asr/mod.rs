@@ -150,6 +150,11 @@ pub trait AsrStream {
 pub trait AsrBackend: Send {
     fn kind(&self) -> ModelKind;
     fn capabilities(&self) -> BackendCapabilities;
+    /// Poll process-backed engines without initiating a reload. A disconnected
+    /// worker retains its launch parameters for the next recording or file.
+    fn is_loaded(&mut self) -> bool {
+        true
+    }
     /// Return explicit ISO language codes supported by the loaded model (empty means full catalog).
     fn supported_languages(&self) -> Vec<String> {
         Vec::new()

@@ -986,8 +986,8 @@ impl Worker {
         self.load_vad_if_present();
 
         // If switching BACK to a retired GPU worker within the grace period, reuse it immediately.
-        if let Some((retired, _)) = self.retired_gpu.take() {
-            if retired.kind() == kind {
+        if let Some((mut retired, _)) = self.retired_gpu.take() {
+            if retired.kind() == kind && retired.is_loaded() {
                 let device = match retired.capabilities().device {
                     ExecutionDevice::Cpu => "CPU",
                     ExecutionDevice::IntelGpu => "Intel GPU",
@@ -1246,6 +1246,12 @@ impl Worker {
                     }
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {
+                    if matches!(self.state, EngineState::Ready { .. })
+                        && self.backend.as_mut().is_some_and(|b| !b.is_loaded())
+                    {
+                        let standby = self.ready_state_from_backend();
+                        self.set_state(standby);
+                    }
                     self.maybe_retire_gpu();
                     self.maybe_idle_unload();
                 }
@@ -1342,16 +1348,20 @@ impl Worker {
         true
     }
 
-    fn ready_state_from_backend(&self) -> EngineState {
-        if let Some(b) = &self.backend {
+    fn ready_state_from_backend(&mut self) -> EngineState {
+        if let Some(b) = &mut self.backend {
             let device = match b.capabilities().device {
                 ExecutionDevice::Cpu => "CPU",
                 ExecutionDevice::IntelGpu => "Intel GPU",
             }
             .to_string();
-            EngineState::Ready {
-                model_id: b.kind().id(),
-                device,
+            let model_id = b.kind().id();
+            if b.is_loaded() {
+                EngineState::Ready { model_id, device }
+            } else {
+                // A disconnected GPU proxy can still restart on the next
+                // request, including Live, without retaining any dead PID.
+                EngineState::Standby { model_id, device }
             }
         } else if let Some(kind) = &self.standby_model {
             let device = match capabilities_for(kind).device {
@@ -1582,7 +1592,7 @@ impl Worker {
                 self.last_activity = Instant::now();
                 return;
             }
-            self.run_batch_over_pcm(&model_id, &pcm, true);
+            self.run_batch_over_pcm(&pcm, true);
         }
 
         self.last_activity = Instant::now();
@@ -1614,10 +1624,12 @@ impl Worker {
         self.set_state(ready);
     }
 
-    fn run_batch_over_pcm(&mut self, model_id: &str, pcm: &[f32], auto_paste: bool) {
+    fn run_batch_over_pcm(&mut self, pcm: &[f32], auto_paste: bool) {
         let Some(backend) = self.backend.as_mut() else {
             return;
         };
+        // A parallel wake-up may have selected the preloaded CPU fallback.
+        let model_id = backend.kind().id();
         let Some(sink) = self.output_sink.as_mut() else {
             return;
         };
@@ -1643,7 +1655,7 @@ impl Worker {
 
         match backend.transcribe_batch(effective_pcm, &req) {
             Ok(res) => match deliver_transcript(
-                model_id,
+                &model_id,
                 &res.text,
                 res.duration_sec,
                 res.elapsed_sec,
@@ -1742,7 +1754,7 @@ impl Worker {
         }
         match decode_res {
             Ok(pcm) => {
-                self.run_batch_over_pcm(&model_id, &pcm, false);
+                self.run_batch_over_pcm(&pcm, false);
             }
             Err(err) => {
                 log::error!("file decode failed for {}: {err:#}", path.display());

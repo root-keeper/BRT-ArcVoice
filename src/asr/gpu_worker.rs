@@ -3,10 +3,8 @@
 
 //! Isolated OpenVINO GPU worker subprocess (`arc-voice --gpu-worker`).
 //!
-//! Running OpenVINO GPU backends in a dedicated child process guarantees that dropping
-//! [`GpuWorkerBackend`] reclaims **100% of GPU VRAM (`0.0 MiB`)** when the OS reaps the
-//! process—avoiding OpenVINO GenAI / Intel compute-runtime retaining ~1 GiB inside the
-//! main UI process after `ov_genai_whisper_pipeline_free()`.
+//! Dropping the child releases its process-owned GPU allocations. Other
+//! applications and the driver can retain independent device allocations.
 
 use super::gigaam_backend::GigaAmOpenVinoBackend;
 use super::openvino_rt::discover_runtime;
@@ -21,9 +19,10 @@ use anyhow::{Context, Result};
 use std::env;
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Read, Write};
-use std::os::unix::io::FromRawFd;
+use std::os::fd::{FromRawFd, OwnedFd};
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -80,7 +79,9 @@ fn write_str(w: &mut impl Write, s: &str) -> io::Result<()> {
 }
 
 fn write_pcm(w: &mut impl Write, pcm: &[f32]) -> io::Result<()> {
-    write_u32(w, pcm.len() as u32)?;
+    let count = u32::try_from(pcm.len())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "PCM request too large"))?;
+    write_u32(w, count)?;
     let byte_slice =
         // SAFETY: `f32` has no invalid bit patterns and we read exactly `pcm.len() * 4` bytes.
         unsafe { std::slice::from_raw_parts(pcm.as_ptr().cast::<u8>(), std::mem::size_of_val(pcm)) };
@@ -107,6 +108,12 @@ fn read_f32(r: &mut impl Read) -> io::Result<f32> {
 
 fn read_str(r: &mut impl Read) -> io::Result<String> {
     let len = read_u32(r)? as usize;
+    if len > 16 * 1024 * 1024 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "oversized worker message",
+        ));
+    }
     let mut buf = vec![0u8; len];
     r.read_exact(&mut buf)?;
     String::from_utf8(buf).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
@@ -114,11 +121,16 @@ fn read_str(r: &mut impl Read) -> io::Result<String> {
 
 fn read_pcm(r: &mut impl Read) -> io::Result<Vec<f32>> {
     let count = read_u32(r)? as usize;
-    let mut raw = vec![0u8; count.saturating_mul(4)];
-    r.read_exact(&mut raw)?;
-    let mut pcm = Vec::with_capacity(count);
-    for chunk in raw.chunks_exact(4) {
-        pcm.push(f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+    let mut pcm = Vec::with_capacity(count.min(16_000 * 60));
+    let mut raw = [0u8; 65536];
+    while pcm.len() < count {
+        let n = (count - pcm.len()).min(raw.len() / 4) * 4;
+        r.read_exact(&mut raw[..n])?;
+        pcm.extend(
+            raw[..n]
+                .chunks_exact(4)
+                .map(|v| f32::from_le_bytes([v[0], v[1], v[2], v[3]])),
+        );
     }
     Ok(pcm)
 }
@@ -163,6 +175,7 @@ fn read_events(r: &mut impl Read) -> Result<Vec<StreamEvent>> {
         anyhow::bail!("gpu-worker stream error: {msg}");
     }
     let count = read_u32(r)? as usize;
+    anyhow::ensure!(count <= 4096, "too many GPU stream events");
     let mut events = Vec::with_capacity(count);
     for _ in 0..count {
         let kind = read_u8(r)?;
@@ -176,17 +189,108 @@ fn read_events(r: &mut impl Read) -> Result<Vec<StreamEvent>> {
     Ok(events)
 }
 
-/// Parent-side proxy backend communicating with an isolated `arc-voice --gpu-worker` process.
+/// The launch spec is retained independently of the connection. A failed
+/// restart leaves no child or stale file descriptors behind.
 pub struct GpuWorkerBackend {
     kind: ModelKind,
-    child: Option<Child>,
-    stdin: Option<BufWriter<ChildStdin>>,
-    stdout: Option<BufReader<ChildStdout>>,
-    supported_langs: Vec<String>,
+    command: Command,
+    connection: Option<WorkerConnection>,
+}
+
+struct WorkerConnection {
+    child: Child,
+    input: BufWriter<UnixStream>,
+    output: BufReader<UnixStream>,
+}
+
+impl WorkerConnection {
+    fn open(command: &mut Command) -> Result<Self> {
+        // A private socket pair supports timeouts on both directions. The
+        // worker continues to use the same stdin/stdout protocol as the CLI.
+        let (local, remote) = UnixStream::pair()?;
+        local.set_read_timeout(Some(Duration::from_secs(180)))?;
+        local.set_write_timeout(Some(Duration::from_secs(30)))?;
+        let input = BufWriter::new(local.try_clone()?);
+        let output = BufReader::new(local);
+        command
+            .stdin(OwnedFd::from(remote.try_clone()?))
+            .stdout(OwnedFd::from(remote));
+        let result = command.spawn();
+        // Command owns its stdio configuration even after spawn. Keeping it
+        // alive would mask EOF from an unexpectedly terminated worker.
+        command.stdin(Stdio::null()).stdout(Stdio::null());
+        let child = result.context("spawn GPU worker")?;
+        let mut connection = Self {
+            child,
+            input,
+            output,
+        };
+        connection.status().context("GPU worker initialization")?;
+        log::info!("GPU worker ready, PID {}", connection.child.id());
+        Ok(connection)
+    }
+
+    fn status(&mut self) -> Result<()> {
+        self.input.flush()?;
+        match read_u8(&mut self.output)? {
+            STATUS_OK => Ok(()),
+            STATUS_ERR => anyhow::bail!("GPU worker: {}", read_str(&mut self.output)?),
+            _ => Err(
+                io::Error::new(io::ErrorKind::InvalidData, "invalid GPU worker response").into(),
+            ),
+        }
+    }
+
+    fn batch(&mut self, pcm: &[f32], req: &TranscribeRequest) -> Result<TranscribeResult> {
+        write_u8(&mut self.input, OP_TRANSCRIBE_BATCH)?;
+        write_str(&mut self.input, &lang_to_token(&req.language))?;
+        write_pcm(&mut self.input, pcm)?;
+        self.status()?;
+        let text = read_str(&mut self.output)?;
+        let lang = read_str(&mut self.output)?;
+        Ok(TranscribeResult {
+            text,
+            detected_language: (!lang.is_empty()).then_some(lang),
+            duration_sec: read_f32(&mut self.output)?,
+            elapsed_sec: read_f32(&mut self.output)?,
+        })
+    }
+
+    fn stream(&mut self, chunk: Option<&[f32]>) -> Result<Vec<StreamEvent>> {
+        if let Some(pcm) = chunk {
+            write_u8(&mut self.input, OP_PUSH_STREAM)?;
+            write_pcm(&mut self.input, pcm)?;
+        } else {
+            write_u8(&mut self.input, OP_FINISH_STREAM)?;
+        }
+        self.input.flush()?;
+        read_events(&mut self.output)
+    }
+}
+
+impl Drop for WorkerConnection {
+    fn drop(&mut self) {
+        let _ = self
+            .input
+            .get_mut()
+            .set_write_timeout(Some(Duration::from_millis(100)));
+        let _ = write_u8(&mut self.input, OP_SHUTDOWN);
+        let _ = self.input.flush();
+        let _ = self.input.get_ref().shutdown(std::net::Shutdown::Both);
+        let deadline = Instant::now() + SHUTDOWN_GRACE;
+        while Instant::now() < deadline {
+            match self.child.try_wait() {
+                Ok(Some(_)) => return,
+                Ok(None) => thread::sleep(Duration::from_millis(15)),
+                Err(_) => break,
+            }
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
 }
 
 impl GpuWorkerBackend {
-    /// Spawn an isolated `--gpu-worker` subprocess and wait for model load handshake.
     pub fn spawn(
         exe: &Path,
         kind: ModelKind,
@@ -195,90 +299,69 @@ impl GpuWorkerBackend {
         runtime_dir: &Path,
         vad_path: Option<&Path>,
     ) -> Result<Self> {
-        let mut cmd = Command::new(exe);
-        cmd.args(["--gpu-worker", &kind.id(), "--model-dir"])
+        let mut command = Command::new(exe);
+        command
+            .args(["--gpu-worker", &kind.id(), "--model-dir"])
             .arg(model_dir)
             .arg("--cache-dir")
             .arg(cache_dir)
             .arg("--runtime-dir")
-            .arg(runtime_dir);
-        if let Some(vad) = vad_path.filter(|p| p.is_file()) {
-            cmd.arg("--vad-path").arg(vad);
-        }
-        cmd.stdin(Stdio::piped())
-            .stdout(Stdio::piped())
+            .arg(runtime_dir)
             .stderr(Stdio::inherit());
-
-        let mut child = cmd
-            .spawn()
-            .with_context(|| format!("spawn gpu-worker {}", exe.display()))?;
-        let stdin = BufWriter::new(child.stdin.take().context("missing gpu-worker stdin")?);
-        let mut stdout =
-            BufReader::new(child.stdout.take().context("missing gpu-worker stdout")?);
-
-        // Wait for startup handshake (model loaded onto GPU).
-        let status = match read_u8(&mut stdout) {
-            Ok(st) => st,
-            Err(err) => {
-                let _ = child.kill();
-                let exit = child.wait().ok();
-                anyhow::bail!(
-                    "gpu-worker ({}) exited before ready handshake ({exit:?}): {err}",
-                    kind.id()
-                );
-            }
-        };
-        if status != STATUS_OK {
-            let msg = read_str(&mut stdout).unwrap_or_else(|_| "worker init failed".to_string());
-            let _ = child.wait();
-            anyhow::bail!("gpu-worker ({}) failed to load: {msg}", kind.id());
+        if let Some(path) = vad_path.filter(|p| p.is_file()) {
+            command.arg("--vad-path").arg(path);
         }
-
-        let supported_langs = match &kind {
-            ModelKind::GigaAmV3E2eRnnt => vec!["ru".to_string()],
-            _ => Vec::new(),
-        };
-
+        let connection = Some(WorkerConnection::open(&mut command)?);
         Ok(Self {
             kind,
-            child: Some(child),
-            stdin: Some(stdin),
-            stdout: Some(stdout),
-            supported_langs,
+            command,
+            connection,
         })
     }
 
-    /// Return the OS PID of the active worker process (if still running).
     pub fn child_pid(&self) -> Option<u32> {
-        self.child.as_ref().map(Child::id)
+        self.connection.as_ref().map(|c| c.child.id())
     }
 
-    fn shutdown(&mut self) {
-        if let Some(mut stdin) = self.stdin.take() {
-            let _ = write_u8(&mut stdin, OP_SHUTDOWN);
-            let _ = stdin.flush();
-            drop(stdin);
+    pub fn is_alive(&mut self) -> bool {
+        let Some(connection) = &mut self.connection else {
+            return false;
+        };
+        if matches!(connection.child.try_wait(), Ok(None)) {
+            return true;
         }
-        self.stdout.take();
+        log::warn!(
+            "GPU worker exited unexpectedly, PID {}",
+            connection.child.id()
+        );
+        self.connection = None;
+        false
+    }
 
-        if let Some(mut child) = self.child.take() {
-            let dl = Instant::now() + SHUTDOWN_GRACE;
-            while Instant::now() < dl {
-                match child.try_wait() {
-                    Ok(Some(_)) => return,
-                    Ok(None) => thread::sleep(Duration::from_millis(15)),
-                    Err(_) => break,
-                }
+    /// Replay only before producing any externally visible result. Inference
+    /// errors are distinct from transport errors and must not trigger a restart.
+    fn request<T>(
+        &mut self,
+        mut send: impl FnMut(&mut WorkerConnection) -> Result<T>,
+    ) -> Result<T> {
+        if self.is_alive() {
+            let result = send(self.connection.as_mut().context("missing GPU connection")?);
+            if !result.as_ref().is_err_and(|e| e.is::<io::Error>()) {
+                return result;
             }
-            let _ = child.kill();
-            let _ = child.wait();
         }
-    }
-}
-
-impl Drop for GpuWorkerBackend {
-    fn drop(&mut self) {
-        self.shutdown();
+        self.connection = None;
+        log::warn!(
+            "GPU worker disconnected for {}, restarting once",
+            self.kind.id()
+        );
+        let mut connection =
+            WorkerConnection::open(&mut self.command).context("GPU worker restart failed")?;
+        let result = send(&mut connection);
+        if !result.as_ref().is_err_and(|e| e.is::<io::Error>()) {
+            self.connection = Some(connection);
+        }
+        result.context("GPU worker retry failed")
     }
 }
 
@@ -286,106 +369,83 @@ impl AsrBackend for GpuWorkerBackend {
     fn kind(&self) -> ModelKind {
         self.kind.clone()
     }
-
     fn capabilities(&self) -> BackendCapabilities {
         capabilities_for(&self.kind)
     }
-
-    fn supported_languages(&self) -> Vec<String> {
-        self.supported_langs.clone()
+    fn is_loaded(&mut self) -> bool {
+        self.is_alive()
     }
-
+    fn supported_languages(&self) -> Vec<String> {
+        match self.kind {
+            ModelKind::GigaAmV3E2eRnnt => vec!["ru".to_owned()],
+            _ => Vec::new(),
+        }
+    }
     fn transcribe_batch(
         &mut self,
-        pcm_16k: &[f32],
+        pcm: &[f32],
         req: &TranscribeRequest,
     ) -> Result<TranscribeResult> {
-        let stdin = self.stdin.as_mut().context("gpu-worker stdin closed")?;
-        let stdout = self.stdout.as_mut().context("gpu-worker stdout closed")?;
-
-        write_u8(stdin, OP_TRANSCRIBE_BATCH)?;
-        write_str(stdin, &lang_to_token(&req.language))?;
-        write_pcm(stdin, pcm_16k)?;
-        stdin.flush()?;
-
-        let status = read_u8(stdout).context("read gpu-worker batch status")?;
-        if status != STATUS_OK {
-            let msg = read_str(stdout).unwrap_or_else(|_| "unknown worker error".to_string());
-            anyhow::bail!("gpu-worker batch failed: {msg}");
-        }
-        let text = read_str(stdout)?;
-        let det = read_str(stdout)?;
-        let duration_sec = read_f32(stdout)?;
-        let elapsed_sec = read_f32(stdout)?;
-        Ok(TranscribeResult {
-            text,
-            detected_language: (!det.is_empty()).then_some(det),
-            duration_sec,
-            elapsed_sec,
-        })
+        self.request(|c| c.batch(pcm, req))
     }
-
     fn start_stream(&mut self, req: &TranscribeRequest) -> Result<Box<dyn AsrStream + '_>> {
         if self.kind == ModelKind::WhisperLargeV3 {
             anyhow::bail!("model whisper-v3 does not support live streaming (Batch only)");
         }
-        let stdin = self.stdin.as_mut().context("gpu-worker stdin closed")?;
-        let stdout = self.stdout.as_mut().context("gpu-worker stdout closed")?;
-
-        write_u8(stdin, OP_START_STREAM)?;
-        write_str(stdin, &lang_to_token(&req.language))?;
-        stdin.flush()?;
-
-        let status = read_u8(stdout).context("read gpu-worker start_stream status")?;
-        if status != STATUS_OK {
-            let msg = read_str(stdout).unwrap_or_else(|_| "unknown worker error".to_string());
-            anyhow::bail!("gpu-worker start_stream failed: {msg}");
-        }
-
+        self.request(|c| {
+            write_u8(&mut c.input, OP_START_STREAM)?;
+            write_str(&mut c.input, &lang_to_token(&req.language))?;
+            c.status()
+        })?;
         Ok(Box::new(GpuWorkerStream {
-            stdin,
-            stdout,
+            backend: self,
             finished: false,
         }))
     }
 }
 
 struct GpuWorkerStream<'a> {
-    stdin: &'a mut BufWriter<ChildStdin>,
-    stdout: &'a mut BufReader<ChildStdout>,
+    backend: &'a mut GpuWorkerBackend,
     finished: bool,
 }
 
-impl AsrStream for GpuWorkerStream<'_> {
-    fn push(&mut self, pcm_16k: &[f32]) -> Result<Vec<StreamEvent>> {
-        if self.finished || pcm_16k.is_empty() {
-            return Ok(Vec::new());
-        }
-        write_u8(self.stdin, OP_PUSH_STREAM)?;
-        write_pcm(self.stdin, pcm_16k)?;
-        self.stdin.flush()?;
-        read_events(self.stdout)
-    }
-
-    fn finish(&mut self) -> Result<Vec<StreamEvent>> {
+impl GpuWorkerStream<'_> {
+    fn exchange(&mut self, pcm: Option<&[f32]>) -> Result<Vec<StreamEvent>> {
         if self.finished {
             return Ok(Vec::new());
         }
-        self.finished = true;
-        write_u8(self.stdin, OP_FINISH_STREAM)?;
-        self.stdin.flush()?;
-        read_events(self.stdout)
+        let result = self
+            .backend
+            .connection
+            .as_mut()
+            .context("GPU stream disconnected")?
+            .stream(pcm);
+        self.finished = pcm.is_none() || result.is_err();
+        if result.is_err() {
+            // The caller may already have pasted commits. Never replay a
+            // partially delivered utterance on a new worker.
+            self.backend.connection = None;
+        }
+        result
+    }
+}
+
+impl AsrStream for GpuWorkerStream<'_> {
+    fn push(&mut self, pcm: &[f32]) -> Result<Vec<StreamEvent>> {
+        if pcm.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.exchange(Some(pcm))
+    }
+    fn finish(&mut self) -> Result<Vec<StreamEvent>> {
+        self.exchange(None)
     }
 }
 
 impl Drop for GpuWorkerStream<'_> {
     fn drop(&mut self) {
         if !self.finished {
-            self.finished = true;
-            // Send OP_FINISH_STREAM so the worker leaves its stream loop cleanly on cancel.
-            if write_u8(self.stdin, OP_FINISH_STREAM).is_ok() && self.stdin.flush().is_ok() {
-                let _ = read_events(self.stdout);
-            }
+            let _ = self.finish();
         }
     }
 }
@@ -402,9 +462,9 @@ pub fn run_gpu_worker_main(
     // OpenVINO so stray C/C++ stdout prints from drivers can never corrupt protocol framing.
     // SAFETY: FD 1 and FD 2 are valid standard descriptors at process startup.
     let mut proto_out = unsafe {
-        let proto_fd = libc::dup(1);
+        let proto_fd = libc::fcntl(1, libc::F_DUPFD_CLOEXEC, 3);
         if proto_fd < 0 {
-            anyhow::bail!("dup(1) failed for gpu-worker protocol pipe");
+            anyhow::bail!("duplicating stdout failed for gpu-worker protocol pipe");
         }
         if libc::dup2(2, 1) < 0 {
             libc::close(proto_fd);
@@ -415,8 +475,7 @@ pub fn run_gpu_worker_main(
 
     let init_res: Result<Box<dyn AsrBackend>> = (|| {
         let xdg = XdgPaths::discover();
-        let runtime = discover_runtime(runtime_dir, &xdg)
-            .context("OpenVINO runtime not found")?;
+        let runtime = discover_runtime(runtime_dir, &xdg).context("OpenVINO runtime not found")?;
         let kind = ModelKind::from_id(model_id)?;
         let vad = vad_path
             .filter(|p| p.is_file())
@@ -424,9 +483,8 @@ pub fn run_gpu_worker_main(
 
         match kind {
             ModelKind::WhisperLargeV3Turbo | ModelKind::WhisperLargeV3 => {
-                let backend =
-                    WhisperOpenVinoBackend::load(kind, model_dir, cache_dir, &runtime)?
-                        .with_vad(vad);
+                let backend = WhisperOpenVinoBackend::load(kind, model_dir, cache_dir, &runtime)?
+                    .with_vad(vad);
                 Ok(Box::new(backend) as Box<dyn AsrBackend>)
             }
             ModelKind::GigaAmV3E2eRnnt => {
