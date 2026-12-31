@@ -6,10 +6,8 @@
 use anyhow::{Context, Result};
 use serde::Deserialize;
 
-pub const TINYASR_HF_TREE_URL: &str =
-    "https://huggingface.co/api/models/TelegramMessenger/TinyASR/tree/main/models";
-pub const TINYASR_HF_RESOLVE_BASE: &str =
-    "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models";
+pub const TINYASR_HF_TREE_URL: &str = "https://huggingface.co/api/models/TelegramMessenger/TinyASR/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models";
+pub const TINYASR_HF_RESOLVE_BASE: &str = "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models";
 
 /// Metadata for a single independent TinyASR `.tzf.gz` language pack.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,12 +40,23 @@ struct HfLfsInfo {
 
 /// Fetch the live TinyASR pack catalog from Hugging Face API.
 pub fn fetch_catalog() -> Result<Vec<TinyAsrPackInfo>> {
-    super::http::run(&std::sync::atomic::AtomicBool::new(false), async {
+    fetch_cancellable(&std::sync::atomic::AtomicBool::new(false))
+}
+
+pub fn fetch_cancellable(cancel: &std::sync::atomic::AtomicBool) -> Result<Vec<TinyAsrPackInfo>> {
+    super::http::run(cancel, async {
         let mut response = super::http::get(TINYASR_HF_TREE_URL, 0).await?;
-        anyhow::ensure!(response.status() == 200, "catalog HTTP error {}", response.status());
+        anyhow::ensure!(
+            response.status() == 200,
+            "catalog HTTP error {}",
+            response.status()
+        );
         let mut bytes = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(|e| e.without_url())? {
-            anyhow::ensure!(bytes.len() + chunk.len() <= 1_048_576, "catalog exceeds size limit");
+            anyhow::ensure!(
+                bytes.len() + chunk.len() <= 1_048_576,
+                "catalog exceeds size limit"
+            );
             bytes.extend_from_slice(&chunk);
         }
         parse_tree_json(std::str::from_utf8(&bytes)?)
@@ -55,21 +64,21 @@ pub fn fetch_catalog() -> Result<Vec<TinyAsrPackInfo>> {
     .context("fetch TelegramMessenger/TinyASR catalog from Hugging Face")
 }
 
-/// Parse Hugging Face `/tree/main/models` JSON into `TinyAsrPackInfo` entries (testable offline).
+/// Parse Hugging Face `/tree/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models` JSON into `TinyAsrPackInfo` entries (testable offline).
 pub fn parse_tree_json(json: &str) -> Result<Vec<TinyAsrPackInfo>> {
     let entries: Vec<HfTreeEntry> = serde_json::from_str(json).context("parse HF tree JSON")?;
     let mut packs = Vec::new();
 
     for entry in entries {
-        let filename = entry
-            .path
-            .rsplit('/')
-            .next()
-            .unwrap_or(entry.path.as_str())
-            .to_string();
+        let Some(filename) = entry.path.strip_prefix("models/").map(str::to_owned) else {
+            continue;
+        };
         let Some(pack_id) = filename.strip_suffix(".tzf.gz") else {
             continue;
         };
+        if !crate::asr::valid_pack_id(pack_id) {
+            continue;
+        }
         let size_bytes = entry
             .lfs
             .as_ref()
@@ -104,6 +113,7 @@ pub fn parse_tree_json(json: &str) -> Result<Vec<TinyAsrPackInfo>> {
     }
 
     packs.sort_by(|a, b| a.pack_id.cmp(&b.pack_id));
+    packs.dedup_by(|a, b| a.pack_id == b.pack_id);
     Ok(packs)
 }
 
@@ -193,5 +203,36 @@ pub fn language_names(code: &str) -> (&str, &str) {
         "yue" => ("Cantonese", "кантонский"),
         "zh" => ("Chinese", "китайский"),
         _ => (code, code),
+    }
+}
+
+/// Available immediately, including when the catalog service is offline.
+pub fn recommended() -> TinyAsrPackInfo {
+    TinyAsrPackInfo {
+        pack_id: "en-ru-uk".into(),
+        filename: "en-ru-uk.tzf.gz".into(),
+        size_bytes: 33_400_935,
+        sha256_oid: Some("5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53".into()),
+        language_codes: vec!["en".into(), "ru".into(), "uk".into()],
+        display_name: "English, Russian, Ukrainian".into(),
+    }
+}
+
+pub fn installable_catalog(mut packs: Vec<TinyAsrPackInfo>) -> Vec<TinyAsrPackInfo> {
+    let first = recommended();
+    packs.retain(|p| p.pack_id != first.pack_id && p.installable());
+    packs.insert(0, first);
+    packs
+}
+
+impl TinyAsrPackInfo {
+    pub fn installable(&self) -> bool {
+        crate::asr::valid_pack_id(&self.pack_id)
+            && self.filename == format!("{}.tzf.gz", self.pack_id)
+            && (1..=256 * 1024 * 1024).contains(&self.size_bytes)
+            && self
+                .sha256_oid
+                .as_deref()
+                .is_some_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
     }
 }

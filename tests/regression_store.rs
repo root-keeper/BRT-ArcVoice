@@ -290,3 +290,130 @@ fn safe_archive_extraction_supports_gz_and_zst_and_blocks_traversal() {
     }
     assert!(extract_archive_safe(&bad_tgz, &dir.path().join("out_bad")).is_err());
 }
+
+#[test]
+fn catalog_does_not_offer_unsafe_pack_ids_or_unpinned_download_urls() {
+    use arc_voice::store::hf_catalog::{TINYASR_HF_TREE_URL,TINYASR_HF_RESOLVE_BASE};
+    let packs=parse_tree_json(r#"[{"path":"models/../bad.tzf.gz","size":32},{"path":"models/a--b.tzf.gz","size":32}]"#).unwrap();
+    assert!(packs.is_empty());
+    assert!(!TINYASR_HF_TREE_URL.contains("/main/") && !TINYASR_HF_RESOLVE_BASE.contains("/main/"));
+}
+
+#[test]
+fn gzip_output_does_not_follow_predictable_temporary_links() {
+    let tmp=tempdir().unwrap();
+    let source=tmp.path().join("pack.gz");
+    let mut enc=GzEncoder::new(File::create(&source).unwrap(),Compression::fast());
+    enc.write_all(b"correct").unwrap();
+    enc.finish().unwrap();
+    let other=tmp.path().join("user");
+    fs::write(&other,"preserve").unwrap();
+    std::os::unix::fs::symlink(&other,tmp.path().join("pack.tmp")).unwrap();
+    let out=tmp.path().join("pack.tzf");
+    arc_voice::store::decompress_gzip(&source,&out).unwrap();
+    assert_eq!(fs::read(other).unwrap(),b"preserve");
+    assert_eq!(fs::read(out).unwrap(),b"correct");
+}
+
+#[test]
+fn tiny_install_is_resumable_verified_and_deletes_only_unchanged_owned_packs() {
+    use arc_voice::store::{tinyasr_shared_manifest,tiny::{install,remove,owned,partial_dir},hf_catalog::recommended};
+    use std::sync::atomic::Ordering;
+    let tmp=tempdir().unwrap();
+    let dir=tmp.path().join("tinyasr");
+    let gzip=|data:&[u8]| {
+        let mut gz=GzEncoder::new(Vec::new(),Compression::fast());
+        gz.write_all(data).unwrap();
+        gz.finish().unwrap()
+    };
+    let data=gzip(b"TZF3test");
+    let mut pack=recommended();
+    assert_eq!(pack.pack_id,"en-ru-uk");
+    assert_eq!(pack.size_bytes,33_400_935);
+    assert_eq!(pack.sha256_oid.as_deref(),Some("5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53"));
+    let mut shared=tinyasr_shared_manifest();
+    let mut files=HashMap::from([(pack.filename.clone(),data.clone())]);
+    for file in &mut shared.files {
+        let payload=gzip(file.name.as_bytes());
+        file.size=payload.len() as u64;
+        file.digest=sha256_hex(&payload);
+        files.insert(file.name.clone(),payload);
+    }
+    let (url,_server)=spawn_range_server(files,false);
+    shared.base_url_override=Some(url);
+    pack.size_bytes=data.len() as u64;
+    pack.sha256_oid=None;
+    let flag=AtomicBool::new(false);
+    assert!(install(&dir,&pack,&shared,&flag,|_|{}).is_err());
+    assert!(!dir.exists());
+    pack.sha256_oid=Some(sha256_hex(&data));
+    let stage=partial_dir(&dir,&pack.pack_id).unwrap();
+    fs::create_dir_all(&stage).unwrap();
+    fs::write(stage.join(&pack.filename), &data[..4]).unwrap();
+    let result=install(&dir,&pack,&shared,&flag,|p|{
+        if p.bytes_done>0 { flag.store(true,Ordering::Release); }
+    });
+    assert!(result.is_err());
+    assert!(!dir.join("en-ru-uk.tzf").exists());
+    flag.store(false,Ordering::Release);
+    let mut progress=Vec::new();
+    install(&dir,&pack,&shared,&flag,|p|progress.push(p.bytes_done)).unwrap();
+    assert!(progress.is_sorted());
+    let path=dir.join("en-ru-uk.tzf");
+    assert_eq!(fs::read(&path).unwrap(),b"TZF3test");
+    assert!(owned(&dir,"en-ru-uk"));
+    assert!(!stage.exists());
+    let external=tmp.path().join("external");
+    fs::create_dir(&external).unwrap();
+    fs::write(external.join("en-ru-uk.tzf"),b"keep").unwrap();
+    assert!(remove(&external,"en-ru-uk").is_err());
+    fs::write(&path,b"modified").unwrap();
+    assert!(remove(&dir,"en-ru-uk").is_err());
+    fs::write(&path,b"TZF3test").unwrap();
+    remove(&dir,"en-ru-uk").unwrap();
+    assert!(!path.exists());
+    assert!(dir.join("silero_vad.onnx").is_file());
+    assert_eq!(fs::read(external.join("en-ru-uk.tzf")).unwrap(),b"keep");
+}
+
+#[test]
+fn corrupt_gzip_or_checksum_cannot_publish_tiny_models() {
+    use arc_voice::store::{tinyasr_shared_manifest,tiny::install,hf_catalog::recommended};
+    let tmp=tempdir().unwrap();
+    let mut pack=recommended();
+    let mut shared=tinyasr_shared_manifest();
+    let mut files=HashMap::new();
+    for file in &mut shared.files {
+        let mut gz=GzEncoder::new(Vec::new(),Compression::fast());
+        gz.write_all(b"test").unwrap();
+        let data=gz.finish().unwrap();
+        file.size=data.len() as u64;
+        file.digest=sha256_hex(&data);
+        files.insert(file.name.clone(),data);
+    }
+    let data=b"bad gzip";
+    files.insert(pack.filename.clone(),data.to_vec());
+    let (url,_server)=spawn_range_server(files,false);
+    shared.base_url_override=Some(url);
+    pack.size_bytes=data.len() as u64;
+    for digest in ["0".repeat(64),sha256_hex(data)] {
+        pack.sha256_oid=Some(digest);
+        assert!(install(tmp.path(),&pack,&shared,&AtomicBool::new(false),|_|{}).is_err());
+        assert!(!tmp.path().join("en-ru-uk.tzf").exists());
+        assert!(!tmp.path().join("silero_vad.onnx").exists());
+    }
+}
+
+#[test]
+fn recommended_catalog_survives_offline_and_conflicting_duplicates() {
+    use arc_voice::store::hf_catalog::{installable_catalog,recommended};
+    let row=recommended();
+    assert_eq!(installable_catalog(Vec::new()), vec![row.clone()]);
+    let mut untrusted=row.clone();
+    untrusted.sha256_oid=Some("f".repeat(64));
+    let mut incomplete=row.clone();
+    incomplete.pack_id="fr-de".into();
+    incomplete.filename="fr-de.tzf.gz".into();
+    incomplete.sha256_oid=None;
+    assert_eq!(installable_catalog(vec![untrusted,incomplete,row.clone()]),vec![row]);
+}

@@ -10,6 +10,7 @@ pub mod downloader;
 pub mod hf_catalog;
 mod http;
 pub mod runtime;
+pub mod tiny;
 
 use anyhow::{Context, Result};
 use downloader::{DownloadProgress, download_file_resumable};
@@ -457,14 +458,31 @@ pub fn remove_partial(root: &Path, manifest: &SnapshotManifest) -> Result<()> {
 
 /// Decompress a `.gz` file to `dst` atomically via `.tmp`.
 pub fn decompress_gzip(src: &Path, dst: &Path) -> Result<()> {
-    let input = File::open(src).with_context(|| format!("open gzip {}", src.display()))?;
-    let mut decoder = GzDecoder::new(input);
-    let tmp = dst.with_extension("tmp");
-    let mut out = File::create(&tmp).with_context(|| format!("create {}", tmp.display()))?;
-    io::copy(&mut decoder, &mut out).with_context(|| format!("decompress {}", src.display()))?;
-    drop(out);
-    fs::rename(&tmp, dst)?;
+    let parent = dst.parent().context("missing output folder")?;
+    let (tmp, _) = expand_gzip(src, parent, &AtomicBool::new(false))?;
+    tmp.persist(dst)?;
     Ok(())
+}
+
+fn expand_gzip(src: &Path, parent: &Path, cancel: &AtomicBool) -> Result<(tempfile::NamedTempFile,String)> {
+    use std::io::Write;
+    let input = File::open(src).context("open gzip")?;
+    let mut decoder = GzDecoder::new(input);
+    let mut out = tempfile::NamedTempFile::new_in(parent)?;
+    let mut sha = Sha256::new();
+    let mut buf = vec![0;128*1024];
+    let mut size = 0u64;
+    loop {
+        anyhow::ensure!(!cancel.load(std::sync::atomic::Ordering::Acquire), "installation cancelled");
+        let n = decoder.read(&mut buf).context("invalid gzip stream")?;
+        if n == 0 { break; }
+        size += n as u64;
+        anyhow::ensure!(size <= 256 * 1024 * 1024, "expanded file exceeds size limit");
+        sha.update(&buf[..n]);
+        out.write_all(&buf[..n])?;
+    }
+    anyhow::ensure!(size > 0, "empty gzip payload");
+    Ok((out, hex::encode(sha.finalize())))
 }
 
 /// Built-in pinned manifest for Whisper Large-v3 Turbo FP16 (from v3 `snapshots.json`).
