@@ -86,7 +86,7 @@ impl ReplacementRule {
         };
 
         if !self.whole_word {
-            return re.replace_all(input, self.replacement.as_str()).into_owned();
+            return re.replace_all(input, regex::NoExpand(&self.replacement)).into_owned();
         }
 
         // Manual Unicode word-boundary check so Cyrillic and Latin words work uniformly

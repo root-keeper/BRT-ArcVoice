@@ -653,12 +653,10 @@ impl ArcVoiceApp {
                 "{} · {} · {:.1}s",
                 entry.timestamp, entry.model_id, entry.duration_sec
             );
-            let row = adw::ActionRow::builder()
-                .use_markup(false)
-                .title(&entry.text)
-                .subtitle(&subtitle)
-                .title_lines(2)
-                .build();
+            let row = adw::ActionRow::builder().title_lines(2).build();
+            row.set_use_markup(false);
+            row.set_title(&entry.text);
+            row.set_subtitle(&subtitle);
             let btn_copy = gtk4::Button::builder()
                 .icon_name("edit-copy-symbolic")
                 .tooltip_text(self.strings.btn_copy)

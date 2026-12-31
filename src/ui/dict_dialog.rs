@@ -49,9 +49,10 @@ pub fn upsert_rule_from_form(
             .and_then(|id| dict.rules.iter().find(|r| r.id == id).map(|r| r.enabled))
             .unwrap_or(true),
     };
-    rule.validate().map_err(|e| format!("{e:#}"))?;
     if editing_id.is_some() {
-        dict.update_rule(rule).map_err(|e| format!("{e:#}"))?;
+        if !dict.update_rule(rule).map_err(|e| format!("{e:#}"))? {
+            return Err("Rule no longer exists".into());
+        }
     } else {
         dict.add_rule(rule).map_err(|e| format!("{e:#}"))?;
     }
@@ -69,14 +70,12 @@ pub fn show_dict_dialog<F>(
     F: Fn(Dictionary) + 'static,
 {
     let strings = Strings::for_lang(lang);
-    let dict = Rc::new(RefCell::new(initial_dict));
-    let editing_id = Rc::new(RefCell::new(Option::<String>::None));
-    let on_saved = Rc::new(on_saved);
 
     let win = adw::Window::builder()
         .title(strings.title_dict_dialog)
         .transient_for(parent)
         .modal(true)
+        .destroy_with_parent(true)
         .default_width(600)
         .default_height(560)
         .build();
@@ -100,6 +99,8 @@ pub fn show_dict_dialog<F>(
         .width_chars(24)
         .build();
     row_pattern.add_suffix(&entry_pattern);
+    row_pattern.set_activatable_widget(Some(&entry_pattern));
+    entry_pattern.update_property(&[gtk4::accessible::Property::Label(strings.lbl_pattern)]);
 
     let row_replacement = adw::ActionRow::builder()
         .title(strings.lbl_replacement)
@@ -111,6 +112,9 @@ pub fn show_dict_dialog<F>(
         .width_chars(24)
         .build();
     row_replacement.add_suffix(&entry_replacement);
+    row_replacement.set_activatable_widget(Some(&entry_replacement));
+    entry_replacement
+        .update_property(&[gtk4::accessible::Property::Label(strings.lbl_replacement)]);
 
     let sw_case = adw::SwitchRow::builder()
         .title(strings.lbl_case_sensitive)
@@ -137,8 +141,11 @@ pub fn show_dict_dialog<F>(
         }
     };
     sw_regex.connect_active_notify({
-        let update_placeholders = update_placeholders.clone();
-        move |sw| update_placeholders(sw.is_active())
+        let whole = sw_whole.clone();
+        move |sw| {
+            whole.set_sensitive(!sw.is_active());
+            update_placeholders(sw.is_active());
+        }
     });
 
     let err_label = gtk4::Label::builder()
@@ -187,7 +194,13 @@ pub fn show_dict_dialog<F>(
         .width_chars(24)
         .build();
     row_preview.add_suffix(&preview_input);
-    let preview_out = adw::ActionRow::builder().title("→").subtitle("—").build();
+    row_preview.set_activatable_widget(Some(&preview_input));
+    preview_input.update_property(&[gtk4::accessible::Property::Label(strings.lbl_preview_input)]);
+    let preview_out = adw::ActionRow::builder()
+        .use_markup(false)
+        .title("→")
+        .subtitle("—")
+        .build();
     preview_group.add(&row_preview);
     preview_group.add(&preview_out);
 
@@ -207,221 +220,232 @@ pub fn show_dict_dialog<F>(
     toolbar.set_content(Some(&page));
     win.set_content(Some(&toolbar));
 
-    let refresh_preview = {
-        let dict = Rc::clone(&dict);
-        let preview_input = preview_input.clone();
-        let preview_out = preview_out.clone();
-        Rc::new(move || {
-            let txt = preview_input.text();
-            if txt.is_empty() {
-                preview_out.set_subtitle("—");
-            } else {
-                let res = format_output(&txt, &dict.borrow(), false);
-                preview_out.set_subtitle(&res);
-            }
-        })
-    };
-
-    preview_input.connect_changed({
-        let refresh_preview = Rc::clone(&refresh_preview);
-        move |_| refresh_preview()
+    // The window owns the editor. Child callbacks hold only weak references,
+    // so closing the dialog releases entries, rules and preview text together.
+    let editor = Rc::new(Editor {
+        strings,
+        path: dict_path,
+        saved: Box::new(on_saved),
+        dict: RefCell::new(initial_dict),
+        editing: RefCell::new(None),
+        entry_pattern,
+        entry_replacement,
+        sw_case,
+        sw_whole,
+        sw_regex,
+        err_label,
+        btn_save,
+        btn_cancel_edit,
+        preview_input,
+        preview_out,
+        rules_list,
     });
-
-    let persist = {
-        let dict_path = dict_path.clone();
-        let on_saved = Rc::clone(&on_saved);
-        let dict = Rc::clone(&dict);
-        let err_label = err_label.clone();
-        let refresh_preview = Rc::clone(&refresh_preview);
-        Rc::new(move || {
-            let snapshot = dict.borrow().clone();
-            if let Err(err) = snapshot.save_to_file(&dict_path) {
-                err_label.set_text(&format!("{err:#}"));
-                err_label.set_visible(true);
-                return;
-            }
-            on_saved(snapshot);
-            refresh_preview();
-        })
-    };
-
-    let rebuild_ref: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
-    let rebuild = {
-        let dict = Rc::clone(&dict);
-        let rules_list = rules_list.clone();
-        let editing_id = Rc::clone(&editing_id);
-        let entry_pattern = entry_pattern.clone();
-        let entry_replacement = entry_replacement.clone();
-        let sw_case = sw_case.clone();
-        let sw_whole = sw_whole.clone();
-        let sw_regex = sw_regex.clone();
-        let btn_save = btn_save.clone();
-        let btn_cancel_edit = btn_cancel_edit.clone();
-        let persist = Rc::clone(&persist);
-        let rebuild_ref = Rc::clone(&rebuild_ref);
-        Rc::new(move || {
-            while let Some(child) = rules_list.first_child() {
-                rules_list.remove(&child);
-            }
-            let rules = dict.borrow().rules.clone();
-            for rule in rules {
-                let mut flags = Vec::new();
-                if rule.case_sensitive {
-                    flags.push("Aa");
-                }
-                if rule.whole_word {
-                    flags.push("W");
-                }
-                if rule.is_regex {
-                    flags.push(".*");
-                }
-                let row = adw::ActionRow::builder()
-                    .title(format!("{} → {}", rule.pattern, rule.replacement))
-                    .subtitle(flags.join(" · "))
-                    .build();
-
-                let sw = gtk4::Switch::builder()
-                    .active(rule.enabled)
-                    .valign(gtk4::Align::Center)
-                    .build();
-                let id_toggle = rule.id.clone();
-                sw.connect_state_set({
-                    let dict = Rc::clone(&dict);
-                    let persist = Rc::clone(&persist);
-                    move |_, active| {
-                        dict.borrow_mut().set_enabled(&id_toggle, active);
-                        persist();
-                        gtk4::glib::Propagation::Proceed
-                    }
-                });
-
-                let btn_edit = gtk4::Button::builder()
-                    .icon_name("document-edit-symbolic")
-                    .tooltip_text(strings.btn_edit)
-                    .valign(gtk4::Align::Center)
-                    .css_classes(["flat"])
-                    .build();
-                let rule_edit = rule.clone();
-                btn_edit.connect_clicked({
-                    let editing_id = Rc::clone(&editing_id);
-                    let entry_pattern = entry_pattern.clone();
-                    let entry_replacement = entry_replacement.clone();
-                    let sw_case = sw_case.clone();
-                    let sw_whole = sw_whole.clone();
-                    let sw_regex = sw_regex.clone();
-                    let btn_save = btn_save.clone();
-                    let btn_cancel_edit = btn_cancel_edit.clone();
-                    move |_| {
-                        *editing_id.borrow_mut() = Some(rule_edit.id.clone());
-                        entry_pattern.set_text(&rule_edit.pattern);
-                        entry_replacement.set_text(&rule_edit.replacement);
-                        sw_case.set_active(rule_edit.case_sensitive);
-                        sw_whole.set_active(rule_edit.whole_word);
-                        sw_regex.set_active(rule_edit.is_regex);
-                        btn_save.set_label(strings.btn_save_rule);
-                        btn_cancel_edit.set_visible(true);
-                    }
-                });
-
-                let btn_del = gtk4::Button::builder()
-                    .icon_name("user-trash-symbolic")
-                    .tooltip_text(strings.btn_delete)
-                    .valign(gtk4::Align::Center)
-                    .css_classes(["flat", "destructive-action"])
-                    .build();
-                let id_del = rule.id.clone();
-                btn_del.connect_clicked({
-                    let dict = Rc::clone(&dict);
-                    let persist = Rc::clone(&persist);
-                    let rebuild_ref = Rc::clone(&rebuild_ref);
-                    move |_| {
-                        dict.borrow_mut().remove_rule(&id_del);
-                        persist();
-                        if let Some(f) = rebuild_ref.borrow().as_ref() {
-                            f();
-                        }
-                    }
-                });
-
-                row.add_suffix(&sw);
-                row.add_suffix(&btn_edit);
-                row.add_suffix(&btn_del);
-                rules_list.append(&row);
-            }
-        })
-    };
-    *rebuild_ref.borrow_mut() = Some(Rc::clone(&rebuild) as Rc<dyn Fn()>);
-
-    let reset_form = {
-        let editing_id = Rc::clone(&editing_id);
-        let entry_pattern = entry_pattern.clone();
-        let entry_replacement = entry_replacement.clone();
-        let sw_case = sw_case.clone();
-        let sw_whole = sw_whole.clone();
-        let sw_regex = sw_regex.clone();
-        let btn_save = btn_save.clone();
-        let btn_cancel_edit = btn_cancel_edit.clone();
-        let err_label = err_label.clone();
-        Rc::new(move || {
-            *editing_id.borrow_mut() = None;
-            entry_pattern.set_text("");
-            entry_replacement.set_text("");
-            sw_case.set_active(false);
-            sw_whole.set_active(true);
-            sw_regex.set_active(false);
-            btn_save.set_label(strings.btn_add_rule);
-            btn_cancel_edit.set_visible(false);
-            err_label.set_visible(false);
-        })
-    };
-
-    btn_cancel_edit.connect_clicked({
-        let reset_form = Rc::clone(&reset_form);
-        move |_| reset_form()
-    });
-
-    btn_save.connect_clicked({
-        let dict = Rc::clone(&dict);
-        let editing_id = Rc::clone(&editing_id);
-        let entry_pattern = entry_pattern.clone();
-        let entry_replacement = entry_replacement.clone();
-        let sw_case = sw_case.clone();
-        let sw_whole = sw_whole.clone();
-        let sw_regex = sw_regex.clone();
-        let err_label = err_label.clone();
-        let persist = Rc::clone(&persist);
-        let rebuild = Rc::clone(&rebuild);
-        let reset_form = Rc::clone(&reset_form);
-        move |_| {
-            let pat = entry_pattern.text().to_string();
-            let rep = entry_replacement.text().to_string();
-            let cs = sw_case.is_active();
-            let ww = sw_whole.is_active();
-            let rx = sw_regex.is_active();
-            let edit_opt = editing_id.borrow().clone();
-
-            let res = {
-                let mut d = dict.borrow_mut();
-                upsert_rule_from_form(&mut d, edit_opt.as_deref(), &pat, &rep, cs, ww, rx)
-            };
-            match res {
-                Ok(()) => {
-                    persist();
-                    rebuild();
-                    reset_form();
-                }
-                Err(msg) => {
-                    err_label.set_text(if pat.is_empty() {
-                        strings.err_empty_pattern
-                    } else {
-                        &msg
-                    });
-                    err_label.set_visible(true);
-                }
-            }
+    let weak = Rc::downgrade(&editor);
+    editor.preview_input.connect_changed(move |_| {
+        if let Some(editor) = weak.upgrade() {
+            editor.refresh_preview();
         }
     });
-
-    rebuild();
+    let weak = Rc::downgrade(&editor);
+    editor.btn_cancel_edit.connect_clicked(move |_| {
+        if let Some(editor) = weak.upgrade() {
+            editor.reset();
+        }
+    });
+    let weak = Rc::downgrade(&editor);
+    editor.btn_save.connect_clicked(move |_| {
+        if let Some(editor) = weak.upgrade() {
+            editor.submit();
+        }
+    });
+    editor.rebuild();
+    win.connect_show(move |_| {
+        editor.entry_pattern.grab_focus();
+    });
     win.present();
+}
+
+struct Editor {
+    strings: &'static Strings,
+    path: PathBuf,
+    saved: Box<dyn Fn(Dictionary)>,
+    dict: RefCell<Dictionary>,
+    editing: RefCell<Option<String>>,
+    entry_pattern: gtk4::Entry,
+    entry_replacement: gtk4::Entry,
+    sw_case: adw::SwitchRow,
+    sw_whole: adw::SwitchRow,
+    sw_regex: adw::SwitchRow,
+    err_label: gtk4::Label,
+    btn_save: gtk4::Button,
+    btn_cancel_edit: gtk4::Button,
+    preview_input: gtk4::Entry,
+    preview_out: adw::ActionRow,
+    rules_list: gtk4::ListBox,
+}
+
+impl Editor {
+    fn refresh_preview(&self) {
+        let input = self.preview_input.text();
+        let text = if input.is_empty() {
+            "—".to_owned()
+        } else {
+            format_output(&input, &self.dict.borrow(), false)
+        };
+        self.preview_out.set_subtitle(&text);
+    }
+
+    fn error(&self, message: &str) {
+        self.err_label.set_text(message);
+        self.err_label.set_visible(true);
+    }
+
+    fn persist(&self, next: Dictionary) -> bool {
+        if let Err(error) = next.save_to_file(&self.path) {
+            log::warn!(
+                "Dictionary write failed: {}",
+                crate::logging::failure(&error)
+            );
+            self.error(self.strings.err_save_dictionary);
+            return false;
+        }
+        self.err_label.set_visible(false);
+        self.dict.replace(next.clone());
+        (self.saved)(next);
+        self.refresh_preview();
+        true
+    }
+
+    fn reset(&self) {
+        self.editing.take();
+        self.entry_pattern.set_text("");
+        self.entry_replacement.set_text("");
+        self.sw_case.set_active(false);
+        self.sw_whole.set_active(true);
+        self.sw_regex.set_active(false);
+        self.btn_save.set_label(self.strings.btn_add_rule);
+        self.btn_cancel_edit.set_visible(false);
+        self.err_label.set_visible(false);
+    }
+
+    fn submit(self: &Rc<Self>) {
+        let mut next = self.dict.borrow().clone();
+        let pattern = self.entry_pattern.text();
+        let regex = self.sw_regex.is_active();
+        let result = upsert_rule_from_form(
+            &mut next,
+            self.editing.borrow().as_deref(),
+            &pattern,
+            &self.entry_replacement.text(),
+            self.sw_case.is_active(),
+            !regex && self.sw_whole.is_active(),
+            regex,
+        );
+        if let Err(msg) = result {
+            if pattern.is_empty() {
+                self.error(self.strings.err_empty_pattern);
+            } else {
+                self.error(&format!("{}\n{msg}", self.strings.err_bad_expression));
+            }
+        } else if self.persist(next) {
+            self.reset();
+            self.rebuild();
+        }
+    }
+
+    fn edit(&self, rule: &ReplacementRule) {
+        self.editing.replace(Some(rule.id.clone()));
+        self.entry_pattern.set_text(&rule.pattern);
+        self.entry_replacement.set_text(&rule.replacement);
+        self.sw_case.set_active(rule.case_sensitive);
+        self.sw_whole.set_active(rule.whole_word);
+        self.sw_regex.set_active(rule.is_regex);
+        self.btn_save.set_label(self.strings.btn_save_rule);
+        self.btn_cancel_edit.set_visible(true);
+        self.err_label.set_visible(false);
+        self.entry_pattern.grab_focus();
+    }
+
+    fn delete(self: &Rc<Self>, id: &str) {
+        let mut next = self.dict.borrow().clone();
+        if next.remove_rule(id) && self.persist(next) {
+            if self.editing.borrow().as_deref() == Some(id) {
+                self.reset();
+            }
+            self.rebuild();
+        }
+    }
+
+    fn rebuild(self: &Rc<Self>) {
+        while let Some(child) = self.rules_list.first_child() {
+            self.rules_list.remove(&child);
+        }
+        for rule in &self.dict.borrow().rules {
+            let mut flags = Vec::new();
+            if rule.case_sensitive {
+                flags.push(self.strings.lbl_case_sensitive);
+            }
+            if rule.is_regex {
+                flags.push(self.strings.lbl_is_regex);
+            } else if rule.whole_word {
+                flags.push(self.strings.lbl_whole_word);
+            }
+            let row = adw::ActionRow::new();
+            row.set_use_markup(false);
+            row.set_title(&format!("{} → {}", rule.pattern, rule.replacement));
+            row.set_subtitle(&flags.join(" · "));
+            let switch = gtk4::Switch::builder()
+                .active(rule.enabled)
+                .valign(gtk4::Align::Center)
+                .tooltip_text(self.strings.lbl_enable_rule)
+                .build();
+            let id = rule.id.clone();
+            let weak = Rc::downgrade(self);
+            switch.connect_state_set(move |switch, active| {
+                let Some(editor) = weak.upgrade() else {
+                    return gtk4::glib::Propagation::Stop;
+                };
+                let mut next = editor.dict.borrow().clone();
+                if next.rules.iter().any(|r| r.id == id && r.enabled == active) {
+                    return gtk4::glib::Propagation::Proceed;
+                }
+                if next.set_enabled(&id, active) && editor.persist(next) {
+                    gtk4::glib::Propagation::Proceed
+                } else {
+                    switch.set_active(!active);
+                    gtk4::glib::Propagation::Stop
+                }
+            });
+            let edit = gtk4::Button::builder()
+                .icon_name("document-edit-symbolic")
+                .tooltip_text(self.strings.btn_edit)
+                .valign(gtk4::Align::Center)
+                .css_classes(["flat"])
+                .build();
+            let weak = Rc::downgrade(self);
+            let original = rule.clone();
+            edit.connect_clicked(move |_| {
+                if let Some(editor) = weak.upgrade() {
+                    editor.edit(&original);
+                }
+            });
+            let delete = gtk4::Button::builder()
+                .icon_name("user-trash-symbolic")
+                .tooltip_text(self.strings.btn_delete)
+                .valign(gtk4::Align::Center)
+                .css_classes(["flat", "destructive-action"])
+                .build();
+            let id = rule.id.clone();
+            let weak = Rc::downgrade(self);
+            delete.connect_clicked(move |_| {
+                if let Some(editor) = weak.upgrade() {
+                    editor.delete(&id);
+                }
+            });
+            row.add_suffix(&switch);
+            row.add_suffix(&edit);
+            row.add_suffix(&delete);
+            self.rules_list.append(&row);
+        }
+    }
 }

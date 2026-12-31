@@ -57,10 +57,16 @@ fn case_sensitive_regex_disabled_and_validation() {
         enabled: true,
     };
     assert!(dict.add_rule(bad_rx).is_err());
-    assert!(dict.add_rule(ReplacementRule::literal("empty", "", "x")).is_err());
+    assert!(
+        dict.add_rule(ReplacementRule::literal("empty", "", "x"))
+            .is_err()
+    );
 
     // Update and remove.
-    assert!(dict.update_rule(ReplacementRule::literal("cs", "Arc", "ArcVoice")).unwrap());
+    assert!(
+        dict.update_rule(ReplacementRule::literal("cs", "Arc", "ArcVoice"))
+            .unwrap()
+    );
     assert_eq!(dict.apply("Arc"), "ArcVoice");
     assert!(dict.remove_rule("cs"));
     assert!(!dict.remove_rule("missing"));
@@ -80,4 +86,45 @@ fn dictionary_persistence_and_trailing_space() {
     assert_eq!(format_output("  тайни  ", &reloaded, false), "TinyASR");
     assert_eq!(format_output("  тайни  ", &reloaded, true), "TinyASR ");
     assert_eq!(format_output("   ", &reloaded, true), "");
+}
+
+#[test]
+fn literal_replacements_preserve_every_dollar_and_regex_captures_still_expand() {
+    for whole in [true, false] {
+        let value = "$0 $1 $100 $$ ${var} <$name> & €";
+        let mut rule = ReplacementRule::literal("literal", "cost", value);
+        rule.whole_word = whole;
+        let mut dict = Dictionary::default();
+        dict.add_rule(rule).unwrap();
+        assert_eq!(dict.apply("Cost = COST"), format!("{value} = {value}"));
+        let embedded = if whole {
+            "costly".to_owned()
+        } else {
+            format!("{value}ly")
+        };
+        assert_eq!(dict.apply("costly"), embedded);
+    }
+    let mut rule =
+        ReplacementRule::literal("regex", "(?P<code>[a-z]+)([0-9]+)", "${code}:$2 $$ $0");
+    rule.is_regex = true;
+    let mut dict = Dictionary::default();
+    dict.add_rule(rule).unwrap();
+    assert_eq!(dict.apply("abc123"), "abc:123 $ abc123");
+}
+
+#[test]
+fn editing_a_removed_rule_reports_a_conflict() {
+    use arc_voice::ui::dict_dialog::upsert_rule_from_form;
+    let mut dict = Dictionary::default();
+    let result = upsert_rule_from_form(
+        &mut dict,
+        Some("removed"),
+        "word",
+        "target",
+        false,
+        false,
+        false,
+    );
+    assert!(result.is_err());
+    assert!(dict.rules.is_empty());
 }
