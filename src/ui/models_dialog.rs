@@ -4,7 +4,7 @@
 //! Model Manager dialog: OpenVINO runtime installer/override, GPU models, and TinyASR HF search.
 
 use crate::asr::ModelKind;
-use crate::asr::openvino_rt::{discover_runtime, resolve_runtime_layout};
+use crate::asr::openvino_rt::{select_runtime, resolve_runtime_layout};
 use crate::config::{AppConfig, XdgPaths};
 use crate::controller::{
     effective_models_dir, is_valid_model_dir, list_installed_tinyasr_packs, resolve_model_dir,
@@ -417,20 +417,17 @@ pub fn show_models_dialog<F>(
             btn_dir_reset.set_visible(cur_cfg.custom_models_dir.is_some());
 
             // Runtime row (hide Download button when runtime is already present)
-            match discover_runtime(cur_cfg.custom_runtime_dir.as_deref(), &xdg) {
-                Some(rt) => {
-                    rt_row.set_subtitle(&format!(
-                        "{}: {}",
-                        strings.lbl_runtime_installed,
-                        rt.lib_dir.display()
-                    ));
-                    btn_rt_download.set_visible(false);
-                }
-                None => {
-                    rt_row.set_subtitle(strings.lbl_runtime_not_installed);
-                    btn_rt_download.set_visible(true);
-                }
+            let selection = select_runtime(&cur_cfg, &xdg);
+            btn_rt_download.set_visible(selection.runtime.is_none());
+            let mut subtitle = match selection.runtime {
+                Some(rt) => format!("{}: {}", strings.lbl_runtime_installed, rt.lib_dir.display()),
+                None => strings.lbl_runtime_not_installed.to_string(),
+            };
+            if selection.stale_preference {
+                subtitle = format!("{} {}", strings.lbl_runtime_stale, subtitle);
             }
+            rt_row.set_use_markup(false);
+            rt_row.set_subtitle(&subtitle);
             btn_rt_clear.set_visible(cur_cfg.custom_runtime_dir.is_some());
 
             // GPU models

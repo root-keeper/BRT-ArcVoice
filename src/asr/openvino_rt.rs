@@ -3,7 +3,7 @@
 
 //! On-demand OpenVINO + GenAI C/C++ runtime discovery, `dlopen` preloading, and cold-compile isolation.
 
-use crate::config::XdgPaths;
+use crate::config::{AppConfig, XdgPaths};
 use anyhow::{Context, Result};
 use std::ffi::CString;
 use std::fs;
@@ -123,6 +123,64 @@ pub fn resolve_runtime_layout(root: &Path) -> Option<OpenVinoRuntimePaths> {
     }
     let mut budget = 32;
     search_layout(root, 2, &mut budget)
+}
+
+/// Managed installs follow the selected storage, independently of local imports.
+pub fn runtime_storage(cfg: &AppConfig, xdg: &XdgPaths) -> PathBuf {
+    cfg.custom_models_dir
+        .as_ref()
+        .map(|root| root.join("runtime"))
+        .unwrap_or_else(|| xdg.runtime_dir_managed.clone())
+}
+
+pub struct RuntimeSelection {
+    pub runtime: Option<OpenVinoRuntimePaths>,
+    pub stale_preference: bool,
+}
+
+/// A removable drive can return later. Preserve its preference until explicitly reset.
+pub fn select_runtime(cfg: &AppConfig, xdg: &XdgPaths) -> RuntimeSelection {
+    if let Some(path) = cfg.custom_runtime_dir.as_deref() {
+        if let Some(runtime) = resolve_runtime_layout(path) {
+            return RuntimeSelection {
+                runtime: Some(runtime),
+                stale_preference: false,
+            };
+        }
+        log::warn!("Saved OpenVINO folder unavailable or incomplete, checking managed storage");
+    }
+    let storage = runtime_storage(cfg, xdg);
+    let runtime = resolve_runtime_layout(&storage).or_else(|| {
+        if storage != xdg.runtime_dir_managed {
+            discover_runtime(None, xdg)
+        } else {
+            None
+        }
+    });
+    RuntimeSelection {
+        runtime,
+        stale_preference: cfg.custom_runtime_dir.is_some(),
+    }
+}
+
+/// Explicit command-line and worker paths must never select a different runtime.
+pub fn require_runtime(
+    explicit: Option<&Path>,
+    cfg: &AppConfig,
+    xdg: &XdgPaths,
+) -> Result<OpenVinoRuntimePaths> {
+    if let Some(path) = explicit {
+        return resolve_runtime_layout(path).with_context(|| format!(
+            "Invalid --runtime-dir {}. Select an absolute folder with a complete OpenVINO GenAI runtime.", path.display()
+        ));
+    }
+    let selection = select_runtime(cfg, xdg);
+    if selection.stale_preference {
+        eprintln!("Saved OpenVINO folder unavailable. Checking managed storage.");
+    }
+    selection
+        .runtime
+        .context("OpenVINO runtime unavailable. Install it in Models or pass --runtime-dir.")
 }
 
 pub fn discover_runtime(custom_dir: Option<&Path>, xdg: &XdgPaths) -> Option<OpenVinoRuntimePaths> {

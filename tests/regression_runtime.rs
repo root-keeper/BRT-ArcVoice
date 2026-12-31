@@ -209,3 +209,78 @@ fn real_archive_detection_and_loading_preserve_host_environment() {
     );
     assert_eq!(resolve_runtime_layout(tmp.path()).unwrap(), rt);
 }
+
+#[test]
+fn stale_saved_runtime_recovers_after_managed_install_and_restart() {
+    use arc_voice::{config::AppConfig, controller::resolve_startup_plan};
+    let temp = tempdir().unwrap();
+    let mut xdg = XdgPaths::discover();
+    xdg.config_dir = temp.path().join("config");
+    xdg.models_dir = temp.path().join("models");
+    xdg.runtime_dir_managed = temp.path().join("runtime");
+    let external = temp.path().join("old");
+    fs::create_dir(&external).unwrap();
+    fs::write(external.join("user"), b"keep").unwrap();
+    let cfg = AppConfig {
+        custom_runtime_dir: Some(external.join("missing")),
+        ..Default::default()
+    };
+    cfg.save_to_file(&xdg.config_file()).unwrap();
+    assert!(resolve_startup_plan(&cfg, &xdg).runtime.is_none());
+    let root = xdg.runtime_dir_managed.join("openvino-2026.5.1.0");
+    let lib = root.join("lib");
+    runtime::write_runtime(&lib, &lib);
+    for prefs in [cfg, AppConfig::load_from_file(&xdg.config_file())] {
+        assert_eq!(
+            resolve_startup_plan(&prefs, &xdg).runtime.unwrap().root,
+            root
+        );
+    }
+    assert_eq!(fs::read(external.join("user")).unwrap(), b"keep");
+    assert!(!external.join("missing").exists());
+    let restored = external.join("missing/lib");
+    runtime::write_runtime(&restored, &restored);
+    let prefs = AppConfig::load_from_file(&xdg.config_file());
+    assert_eq!(
+        resolve_startup_plan(&prefs, &xdg).runtime.unwrap().lib_dir,
+        restored
+    );
+}
+
+#[test]
+fn explicit_invalid_cli_runtime_reports_the_offending_flag() {
+    let tmp = tempdir().unwrap();
+    let audio = tmp.path().join("silence.wav");
+    let mut writer = hound::WavWriter::create(
+        &audio,
+        hound::WavSpec {
+            channels: 1,
+            sample_rate: 16000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        },
+    )
+    .unwrap();
+    for _ in 0..16000 {
+        writer.write_sample(0i16).unwrap();
+    }
+    writer.finalize().unwrap();
+    let lib = tmp.path().join("arcvoice/runtime/lib");
+    runtime::write_runtime(&lib, &lib);
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_arc-voice"))
+        .env_remove("ARCVOICE_RUNTIME_DIR")
+        .env("XDG_DATA_HOME", tmp.path())
+        .env("XDG_CONFIG_HOME", tmp.path())
+        .args(["--transcribe", "gigaam-v3"])
+        .arg(audio)
+        .arg("--runtime-dir")
+        .arg(tmp.path().join("missing"))
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        error.contains("--runtime-dir") && error.contains("missing"),
+        "{error}"
+    );
+}

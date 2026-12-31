@@ -6,14 +6,14 @@
 use anyhow::{Context, Result};
 use arc_voice::asr::gigaam_backend::GigaAmOpenVinoBackend;
 use arc_voice::asr::gpu_worker::run_gpu_worker_main;
-use arc_voice::asr::openvino_rt::discover_runtime;
+use arc_voice::asr::openvino_rt::require_runtime;
 use arc_voice::asr::tinyasr_backend::TinyAsrBackend;
 use arc_voice::asr::whisper_backend::WhisperOpenVinoBackend;
 use arc_voice::asr::{AsrBackend, ModelKind, StreamEvent, TranscribeRequest};
 use arc_voice::audio::capture::list_sources;
 use arc_voice::audio::file_decode::decode_audio_file;
 use arc_voice::audio::vad::SileroVad;
-use arc_voice::config::{LanguageChoice, XdgPaths};
+use arc_voice::config::{AppConfig, LanguageChoice, XdgPaths};
 use arc_voice::ipc::{IpcCommand, SingleInstanceLock, send_command};
 use arc_voice::logging::RotatingFileLogger;
 use arc_voice::store::hf_catalog::{fetch_catalog, search_packs};
@@ -77,7 +77,7 @@ fn main() -> Result<()> {
             let cache_dir = flag_value(&args, "--cache-dir")
                 .map(PathBuf::from)
                 .context("missing --cache-dir")?;
-            let runtime_override = flag_value(&args, "--runtime-dir").map(PathBuf::from);
+            let runtime_override = runtime_flag(&args)?;
             let vad_path = flag_value(&args, "--vad-path").map(PathBuf::from);
             return run_gpu_worker_main(
                 model_id,
@@ -95,10 +95,8 @@ fn main() -> Result<()> {
             let cache_dir = flag_value(&args, "--cache-dir")
                 .map(PathBuf::from)
                 .context("missing --cache-dir")?;
-            let runtime_override = flag_value(&args, "--runtime-dir").map(PathBuf::from);
-            let runtime = discover_runtime(runtime_override.as_deref(), &xdg).context(
-                "OpenVINO runtime not found (pass --runtime-dir or set ARCVOICE_RUNTIME_DIR)",
-            )?;
+            let runtime_override = runtime_flag(&args)?;
+            let runtime = require_runtime(runtime_override.as_deref(), &AppConfig::load_from_file(&xdg.config_file()), &xdg)?;
 
             let kind = ModelKind::from_id(model_id)?;
             match kind {
@@ -124,7 +122,7 @@ fn main() -> Result<()> {
                 .unwrap_or(LanguageChoice::Auto);
             let live_mode = args.iter().any(|a| a == "--live");
             let model_dir = flag_value(&args, "--model-dir").map(PathBuf::from);
-            let runtime_override = flag_value(&args, "--runtime-dir").map(PathBuf::from);
+            let runtime_override = runtime_flag(&args)?;
 
             let pcm = decode_audio_file(&audio_path)?;
             let kind = ModelKind::from_id(model_id)?;
@@ -157,8 +155,7 @@ fn main() -> Result<()> {
                     )?)
                 }
                 ModelKind::WhisperLargeV3Turbo | ModelKind::WhisperLargeV3 => {
-                    let runtime = discover_runtime(runtime_override.as_deref(), &xdg)
-                        .context("OpenVINO runtime not found")?;
+                    let runtime = require_runtime(runtime_override.as_deref(), &AppConfig::load_from_file(&xdg.config_file()), &xdg)?;
                     let dir = model_dir.context("pass --model-dir for Whisper")?;
                     let cache_dir = xdg.model_ov_cache(&kind.id());
                     Box::new(
@@ -167,8 +164,7 @@ fn main() -> Result<()> {
                     )
                 }
                 ModelKind::GigaAmV3E2eRnnt => {
-                    let runtime = discover_runtime(runtime_override.as_deref(), &xdg)
-                        .context("OpenVINO runtime not found")?;
+                    let runtime = require_runtime(runtime_override.as_deref(), &AppConfig::load_from_file(&xdg.config_file()), &xdg)?;
                     let dir = model_dir.context("pass --model-dir for GigaAM-v3")?;
                     let cache_dir = xdg.model_ov_cache(&kind.id());
                     Box::new(GigaAmOpenVinoBackend::load(
@@ -272,6 +268,16 @@ fn ipc_cli(xdg: &XdgPaths, cmd: IpcCommand) -> Result<()> {
     let reply = send_command(&xdg.ipc_socket(), cmd, Duration::from_millis(1500))?;
     println!("{reply}");
     Ok(())
+}
+
+fn runtime_flag(args: &[String]) -> Result<Option<PathBuf>> {
+    if !args.iter().any(|arg| arg == "--runtime-dir") {
+        return Ok(None);
+    }
+    let path = flag_value(args, "--runtime-dir")
+        .filter(|value| !value.is_empty() && !value.starts_with("--"))
+        .context("Missing folder after --runtime-dir")?;
+    Ok(Some(PathBuf::from(path)))
 }
 
 fn flag_value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {

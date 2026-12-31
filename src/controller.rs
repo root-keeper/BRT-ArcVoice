@@ -7,7 +7,7 @@
 use crate::asr::gigaam_backend::GigaAmOpenVinoBackend;
 use crate::asr::gpu_worker::{GpuWorkerBackend, resolve_worker_exe};
 use crate::asr::openvino_rt::{
-    OpenVinoRuntimePaths, discover_runtime, run_precompile_subprocess,
+    OpenVinoRuntimePaths, select_runtime, run_precompile_subprocess,
 };
 use crate::asr::tinyasr_backend::TinyAsrBackend;
 use crate::asr::whisper_backend::WhisperOpenVinoBackend;
@@ -452,7 +452,7 @@ pub fn effective_transcription_mode(kind: &ModelKind, cfg: &AppConfig) -> Transc
 /// Resolve the initial startup model and OpenVINO runtime, falling back gracefully to TinyASR CPU
 /// when OpenVINO is missing or the configured model is absent.
 pub fn resolve_startup_plan(cfg: &AppConfig, xdg: &XdgPaths) -> StartupPlan {
-    let runtime = discover_runtime(cfg.custom_runtime_dir.as_deref(), xdg);
+    let runtime = select_runtime(cfg, xdg).runtime;
     let requested = ModelKind::from_id(&cfg.active_model).unwrap_or(ModelKind::TinyAsr {
         pack_id: "en-ru-uk".to_string(),
     });
@@ -1048,7 +1048,7 @@ impl Worker {
     fn load_model_kind(&mut self, kind: ModelKind) {
         let model_id = kind.id();
         self.standby_model = None;
-        self.runtime = discover_runtime(self.cfg.custom_runtime_dir.as_deref(), &self.xdg);
+        self.runtime = select_runtime(&self.cfg, &self.xdg).runtime;
         self.load_vad_if_present();
 
         // If switching BACK to a retired GPU worker within the grace period, reuse it immediately.
@@ -1358,9 +1358,9 @@ impl Worker {
                 self.chimes.set_muted(next_cfg.chimes_muted);
                 self.cfg = next_cfg;
                 self.last_activity = Instant::now();
-                if runtime_changed {
+                if runtime_changed || models_changed {
                     self.runtime =
-                        discover_runtime(self.cfg.custom_runtime_dir.as_deref(), &self.xdg);
+                        select_runtime(&self.cfg, &self.xdg).runtime;
                 }
                 if models_changed {
                     self.vad = None;
@@ -1386,7 +1386,7 @@ impl Worker {
             }
             ControllerCommand::RefreshModels => {
                 self.load_vad_if_present();
-                self.runtime = discover_runtime(self.cfg.custom_runtime_dir.as_deref(), &self.xdg);
+                self.runtime = select_runtime(&self.cfg, &self.xdg).runtime;
                 self.sync_standby_cpu();
             }
             ControllerCommand::ShowWindow => self.emit(ControllerEvent::ShowWindow),
