@@ -56,7 +56,10 @@ impl WhisperOpenVinoBackend {
         let pipe = openvino_genai::WhisperPipeline::with_properties(
             &model_str,
             "GPU",
-            &[("CACHE_DIR", cache_str.as_ref())],
+            &[
+                ("CACHE_DIR", cache_str.as_ref()),
+                ("CACHE_MODE", "OPTIMIZE_SIZE"),
+            ],
         )
         .with_context(|| format!("load WhisperPipeline from {}", model_dir.display()))?;
 

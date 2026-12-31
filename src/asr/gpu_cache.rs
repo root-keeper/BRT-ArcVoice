@@ -179,15 +179,27 @@ pub fn usage(root: &Path) -> Result<Usage> {
 
 /// Remove only recognized regular files. Leave unrelated entries intact.
 pub fn clear(root: &Path, kind: &ModelKind) -> Result<bool> {
+    clear_with(root, kind, || Ok(()))
+}
+
+/// Run the owning operation under the same exclusive lock as cache cleanup.
+pub(crate) fn clear_with(
+    root: &Path,
+    kind: &ModelKind,
+    before: impl FnOnce() -> Result<()>,
+) -> Result<bool> {
     ensure!(ENGINES.contains(kind), "not a GPU engine");
     let path = root.join(kind.id());
     if !path.try_exists()? {
+        before()?;
         return Ok(true);
     }
     let Some(_guard) = idle(&path)? else {
         return Ok(false);
     };
-    for file in entries(&path)? {
+    let purge = entries(&path)?;
+    before()?;
+    for file in purge {
         fs::remove_file(file.path)?;
     }
     if fs::read_dir(&path)?.next().is_none() {

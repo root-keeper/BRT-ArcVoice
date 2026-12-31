@@ -146,3 +146,37 @@ fn gigaam_cold_stream_and_cache() {
     println!("Reload after pruning {:?}", start.elapsed());
     assert_eq!(model.transcribe_batch(&pcm, &req).unwrap().text, reference);
 }
+
+#[test]
+#[ignore = "requires Intel Arc and both Whisper variants"]
+fn compact_whisper_caches_reload_real_speech() {
+    let rt = resolve_runtime_layout(&asset("TEST_ASR_RUNTIME")).unwrap();
+    let audio = decode_audio_file(&asset("TEST_ASR_RU")).unwrap();
+    for (model, key) in [
+        (ModelKind::WhisperLargeV3Turbo, "TEST_TURBO_MODEL"),
+        (ModelKind::WhisperLargeV3, "TEST_LARGE_MODEL"),
+    ] {
+        let cache = asset("TEST_ASR_CACHE").join(model.id());
+        for attempt in 1..=2 {
+            let start = Instant::now();
+            let mut backend =
+                WhisperOpenVinoBackend::load(model.clone(), &asset(key), &cache, &rt).unwrap();
+            let loaded = start.elapsed();
+            let result = backend
+                .transcribe_batch(&audio, &TranscribeRequest::default())
+                .unwrap();
+            assert!(result.text.contains("похвал") && result.text.contains("лукоморья"));
+            drop(backend);
+            let bytes: u64 = cache
+                .read_dir()
+                .unwrap()
+                .map(|e| e.unwrap().metadata().unwrap().len())
+                .sum();
+            println!(
+                "{} attempt {attempt} load {loaded:?}, cache {bytes} bytes",
+                model.id()
+            );
+            assert!(bytes > 0 && bytes < 512 * 1024 * 1024);
+        }
+    }
+}

@@ -15,7 +15,7 @@ pub mod transfers;
 
 use anyhow::{Context, Result};
 mod snapshot;
-pub use snapshot::{download_or_repair_snapshot, is_owned, remove_cancellable, remove_managed, remove_partial};
+pub use snapshot::{download_or_repair_snapshot, is_owned, remove_cancellable, remove_gpu_model, remove_managed, remove_partial};
 use flate2::read::GzDecoder;
 use sha1::Sha1;
 use sha2::{Digest, Sha256};

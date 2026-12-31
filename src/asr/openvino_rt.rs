@@ -356,9 +356,6 @@ pub fn run_precompile_subprocess(
     cache_dir: &Path,
     runtime_dir: &Path,
 ) -> Result<()> {
-    fs::create_dir_all(cache_dir)
-        .with_context(|| format!("create cache dir {}", cache_dir.display()))?;
-
     let status = Command::new(exe_path)
         .args(["--precompile", model_id, "--model-dir"])
         .arg(model_dir)

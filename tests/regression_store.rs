@@ -502,3 +502,30 @@ fn managed_snapshot_rejects_foreign_stage_entries_and_links() {
         assert_eq!(fs::read(stage.join("b.bin")).unwrap(), b"abc");
     }
 }
+
+#[test]
+fn gpu_removal_clears_only_the_unloaded_model_cache_after_validation() {
+    use arc_voice::store::remove_gpu_model;
+    let dir = tempdir().unwrap();
+    let root = dir.path();
+    let mut manifest = staged_fixture(root);
+    let original = partial_dir(root, &manifest);
+    manifest.key = "gigaam-v3".to_owned();
+    fs::rename(original, partial_dir(root, &manifest)).unwrap();
+    let cancel = AtomicBool::new(false);
+    let model = download_or_repair_snapshot(root, &manifest, &cancel, |_| {}).unwrap();
+    let cache = root.join("cache");
+    let path = cache.join("gigaam-v3");
+    let sibling = cache.join("whisper-turbo");
+    for folder in [&path,&sibling] {
+        fs::create_dir_all(folder).unwrap();
+        fs::write(folder.join("10.blob"), b"cache").unwrap();
+    }
+    fs::write(model.join("a.bin"), b"changed").unwrap();
+    assert!(remove_gpu_model(root,&manifest,&cache,&cancel).is_err());
+    assert!(path.join("10.blob").exists());
+    fs::write(model.join("a.bin"),b"abc").unwrap();
+    remove_gpu_model(root,&manifest,&cache,&cancel).unwrap();
+    assert!(!path.exists() && !model.exists());
+    assert_eq!(fs::read(sibling.join("10.blob")).unwrap(), b"cache");
+}

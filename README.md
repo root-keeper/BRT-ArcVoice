@@ -160,6 +160,8 @@ Speech recognition runs locally on your computer. Network access happens only wh
 | `~/.cache/arcvoice/` | OpenVINO GPU compilation caches and log (`arcvoice.log`) |
 | `$XDG_RUNTIME_DIR/arc_voice.sock` | Local single-user control socket |
 
+Open **Models → GPU shader cache** to see how much space ArcVoice uses under `$XDG_CACHE_HOME/arcvoice/ov_cache/` (by default `~/.cache/arcvoice/ov_cache/`). **Clear Unused Cache** skips engines in use. Removing a downloaded GPU model also clears its inactive cache. The next load can take longer while OpenVINO recompiles. On an Arc B580 the compact caches measured about 139 MiB for Whisper Turbo, 319 MiB for Large-v3 and 154 MiB for GigaAM. Sizes vary with the hardware and driver.
+
 ## Technical Documentation
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Architecture, audio/streaming pipeline, GPU worker isolation, and Wayland integration

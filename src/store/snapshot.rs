@@ -282,3 +282,20 @@ pub fn remove_partial(root: &Path, manifest: &SnapshotManifest) -> Result<()> {
     }
     Ok(())
 }
+
+/// Keep inactive compiled graphs in sync with their managed model.
+pub fn remove_gpu_model(
+    root: &Path,
+    manifest: &SnapshotManifest,
+    cache: &Path,
+    cancel: &AtomicBool,
+) -> Result<()> {
+    let kind = crate::asr::ModelKind::from_id(&manifest.key)?;
+    ensure!(
+        crate::asr::gpu_cache::clear_with(cache, &kind, || remove_cancellable(
+            root, manifest, cancel
+        ))?,
+        "model still in use, retry after GPU unload"
+    );
+    Ok(())
+}

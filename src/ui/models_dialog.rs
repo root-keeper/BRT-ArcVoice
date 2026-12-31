@@ -4,7 +4,7 @@
 //! Model Manager. Application-owned jobs outlive any individual GTK window.
 
 use crate::asr::{
-    ModelKind,
+    ModelKind, gpu_cache,
     openvino_rt::{resolve_runtime_layout, runtime_storage},
 };
 use crate::config::{AppConfig, XdgPaths};
@@ -646,6 +646,25 @@ impl ModelsManager {
         );
         self.folder_buttons(&r, Folder::Storage, cfg.custom_models_dir.is_some(), s);
         v.storage.append(&r);
+        let usage = gpu_cache::usage(&self.xdg.ov_cache_dir);
+        let detail = match &usage {
+            Ok(bytes) => format!(
+                "{:.1} MiB · {:.1} MiB {}",
+                bytes.bytes as f64 / 1048576.0,
+                bytes.reclaimable as f64 / 1048576.0,
+                s.lbl_cache_available
+            ),
+            Err(_) => s.lbl_cache_unavailable.to_owned(),
+        };
+        let cache_row = row(s.lbl_gpu_cache, &detail);
+        let cleanup = button(s.btn_clear_gpu_cache);
+        cleanup.set_sensitive(usage.is_ok_and(|u| u.reclaimable > 0));
+        self.connect(&cleanup, move |m| {
+            let cache = m.xdg.ov_cache_dir.clone();
+            m.start("GPU".into(), move |_, _| gpu_cache::clear_inactive(&cache));
+        });
+        cache_row.add_suffix(&cleanup);
+        v.storage.append(&cache_row);
         clear(&v.runtime);
         let mut status = inv
             .runtime
@@ -767,11 +786,12 @@ impl ModelsManager {
             self.connect(&del, move |m| {
                 let dir = base.clone();
                 let spec = manifest.clone();
+                let cache = m.xdg.ov_cache_dir.clone();
                 m.start(spec.key.clone(), move |cancel, _| {
                     if partial {
                         store::remove_partial(&dir, &spec)
                     } else {
-                        store::remove_cancellable(&dir, &spec, cancel)
+                        store::remove_gpu_model(&dir, &spec, &cache, cancel)
                     }
                 });
             });
