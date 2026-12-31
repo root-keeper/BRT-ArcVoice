@@ -5,7 +5,6 @@
 
 use crate::config::XdgPaths;
 use anyhow::{Context, Result};
-use std::env;
 use std::ffi::CString;
 use std::fs;
 use std::os::unix::ffi::OsStrExt;
@@ -26,109 +25,176 @@ struct PreloadedHandles(#[allow(dead_code)] Vec<usize>);
 
 static PRELOAD_STATE: OnceLock<std::result::Result<PreloadedHandles, String>> = OnceLock::new();
 
-/// Check whether `dir` contains the required OpenVINO Core and GenAI C API shared libraries.
+/// Required by the GenAI C API, IR reader, tokenizer and Intel GPU path in both distributions.
+const LIBRARIES: &[&str] = &[
+    "libopenvino_c.so",
+    "libopenvino_genai_c.so",
+    "libopenvino.so",
+    "libopenvino_genai.so",
+    "libopenvino_ir_frontend.so",
+    "libopenvino_gguf_frontend.so",
+    "libopenvino_tokenizers.so",
+    "libopenvino_intel_gpu_plugin.so",
+];
+
 pub fn is_valid_lib_dir(dir: &Path) -> bool {
-    let has_c = find_library_file(dir, "libopenvino_c.so").is_some();
-    let has_genai_c = find_library_file(dir, "libopenvino_genai_c.so").is_some();
-    has_c && has_genai_c
+    dir.is_dir()
+        && LIBRARIES
+            .iter()
+            .all(|name| find_library_file(dir, name).is_some())
 }
 
-/// Resolve OpenVINO runtime layout from `root`, supporting both official Intel archives and flat trimmed layouts.
-pub fn resolve_runtime_layout(root: &Path) -> Option<OpenVinoRuntimePaths> {
-    if !root.is_dir() {
+fn directory_below(root: &Path, relative: &str) -> Option<PathBuf> {
+    let mut path = root.to_path_buf();
+    for part in Path::new(relative) {
+        path.push(part);
+        if !path.symlink_metadata().ok()?.is_dir() {
+            return None;
+        }
+    }
+    Some(path)
+}
+
+fn direct_layout(root: &Path) -> Option<OpenVinoRuntimePaths> {
+    for subdir in ["runtime/lib/intel64", "lib", ""] {
+        let Some(lib_dir) = directory_below(root, subdir) else {
+            continue;
+        };
+        if !is_valid_lib_dir(&lib_dir) {
+            continue;
+        }
+        let tbb_dir = if subdir == "runtime/lib/intel64" {
+            directory_below(root, "runtime/3rdparty/tbb/lib")
+        } else {
+            None
+        };
+        if find_library_file(tbb_dir.as_deref().unwrap_or(&lib_dir), "libtbb.so.12").is_some() {
+            return Some(OpenVinoRuntimePaths {
+                root: root.to_owned(),
+                lib_dir,
+                tbb_dir,
+            });
+        }
+    }
+    None
+}
+
+/// Only descend through OpenVINO wrappers or one unambiguous directory, never
+/// through staging areas or directory links. A user-selected root may be a link.
+fn search_layout(root: &Path, depth: u8, budget: &mut usize) -> Option<OpenVinoRuntimePaths> {
+    *budget = budget.checked_sub(1)?;
+    if let Some(paths) = direct_layout(root) {
+        return Some(paths);
+    }
+    if depth == 0 {
         return None;
     }
-
-    // Layout 1: official Intel archive (<root>/runtime/lib/intel64 + <root>/runtime/3rdparty/tbb/lib).
-    let intel_lib = root.join("runtime/lib/intel64");
-    if is_valid_lib_dir(&intel_lib) {
-        let tbb = root.join("runtime/3rdparty/tbb/lib");
-        let tbb_dir = tbb.is_dir().then_some(tbb);
-        return Some(OpenVinoRuntimePaths {
-            root: root.to_path_buf(),
-            lib_dir: intel_lib,
-            tbb_dir,
+    let mut dirs = Vec::new();
+    for (i, entry) in fs::read_dir(root).ok()?.enumerate() {
+        if i >= 128 {
+            return None;
+        }
+        let entry = entry.ok()?;
+        if !entry.file_type().ok()?.is_dir() {
+            continue;
+        }
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !name.starts_with('.') && !name.ends_with(".partial") && !name.ends_with(".extracting") {
+            dirs.push(entry.path());
+        }
+    }
+    if dirs.len() != 1 {
+        dirs.retain(|p| {
+            p.file_name()
+                .is_some_and(|n| n.as_bytes().starts_with(b"openvino"))
         });
     }
-
-    // Layout 2: flat trimmed archive (<root>/lib).
-    let flat_lib = root.join("lib");
-    if is_valid_lib_dir(&flat_lib) {
-        return Some(OpenVinoRuntimePaths {
-            root: root.to_path_buf(),
-            lib_dir: flat_lib,
-            tbb_dir: None,
-        });
-    }
-
-    // Layout 3: libraries placed directly in <root>.
-    if is_valid_lib_dir(root) {
-        return Some(OpenVinoRuntimePaths {
-            root: root.to_path_buf(),
-            lib_dir: root.to_path_buf(),
-            tbb_dir: None,
-        });
-    }
-
-    None
+    dirs.sort_unstable();
+    dirs.into_iter()
+        .rev()
+        .find_map(|dir| search_layout(&dir, depth - 1, budget))
 }
 
-/// Discover an installed OpenVINO runtime using explicit override, `ARCVOICE_RUNTIME_DIR`, or managed storage.
+/// Accept direct libraries, Intel and compact layouts and up to two version/archive wrappers.
+pub fn resolve_runtime_layout(root: &Path) -> Option<OpenVinoRuntimePaths> {
+    if !root.is_absolute() || !root.is_dir() {
+        return None;
+    }
+    let mut budget = 32;
+    search_layout(root, 2, &mut budget)
+}
+
 pub fn discover_runtime(custom_dir: Option<&Path>, xdg: &XdgPaths) -> Option<OpenVinoRuntimePaths> {
-    if let Some(dir) = custom_dir {
-        if let Some(layout) = resolve_runtime_layout(dir) {
-            return Some(layout);
-        }
-    }
-
-    if let Some(layout) = resolve_runtime_layout(&xdg.runtime_dir_managed) {
-        return Some(layout);
-    }
-
-    if let Ok(entries) = fs::read_dir(&xdg.runtime_dir_managed) {
-        let mut candidates: Vec<PathBuf> = entries
-            .filter_map(|e| e.ok().map(|entry| entry.path()))
-            .filter(|p| p.is_dir())
-            .collect();
-        candidates.sort();
-        candidates.reverse();
-        for cand in candidates {
-            if let Some(layout) = resolve_runtime_layout(&cand) {
-                return Some(layout);
-            }
-        }
-    }
-
-    None
+    let dir = custom_dir.unwrap_or(&xdg.runtime_dir_managed);
+    let result = resolve_runtime_layout(dir);
+    log::debug!(
+        "runtime probe root={} found={}",
+        dir.display(),
+        result.is_some()
+    );
+    result
 }
 
-/// Find a shared library by exact name or versioned SONAME prefix inside `dir`.
+/// Avoid executing code during discovery. Require a local regular ELF64 x86-64
+/// shared object, including when a SONAME refers to a versioned sibling.
+fn is_library(path: &Path) -> bool {
+    use std::io::Read;
+    let Ok(meta) = path.symlink_metadata() else {
+        return false;
+    };
+    if meta.is_symlink() {
+        let Ok(resolved) = path.canonicalize() else {
+            return false;
+        };
+        if path.parent().and_then(|p| p.canonicalize().ok()).as_deref() != resolved.parent()
+            || !resolved.is_file()
+        {
+            return false;
+        }
+    } else if !meta.is_file() || meta.len() < 64 {
+        return false;
+    }
+    let mut header = [0; 64];
+    fs::File::open(path)
+        .and_then(|mut file| file.read_exact(&mut header))
+        .is_ok()
+        && &header[..7] == b"\x7fELF\x02\x01\x01"
+        && header[16..20] == [3, 0, 62, 0]
+}
+
 fn find_library_file(dir: &Path, exact_name: &str) -> Option<PathBuf> {
     let direct = dir.join(exact_name);
-    if direct.exists() {
-        return Some(direct);
+    if direct.symlink_metadata().is_ok() {
+        return is_library(&direct).then_some(direct);
     }
-
-    let entries = fs::read_dir(dir).ok()?;
     let prefix = format!("{exact_name}.");
-    let mut matches: Vec<PathBuf> = entries
-        .filter_map(|e| e.ok().map(|entry| entry.path()))
-        .filter(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|name| name.starts_with(&prefix))
-        })
-        .collect();
-    matches.sort();
-    // Prefer the shortest versioned symlink (e.g. `.so.2651` over `.so.2026.5.1`).
-    matches.into_iter().min_by_key(|p| {
-        p.file_name()
-            .map_or(usize::MAX, |n| n.as_bytes().len())
-    })
+    let mut matches = Vec::new();
+    for (i, entry) in fs::read_dir(dir).ok()?.enumerate() {
+        if i >= 256 {
+            return None;
+        }
+        let entry = entry.ok()?;
+        let name = entry.file_name();
+        if name
+            .to_str()
+            .and_then(|s| s.strip_prefix(&prefix))
+            .is_some_and(|suffix| {
+                suffix
+                    .split('.')
+                    .all(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()))
+            })
+            && is_library(&entry.path())
+        {
+            matches.push(entry.path());
+        }
+    }
+    matches.sort_unstable();
+    matches.into_iter().min_by_key(|p| p.as_os_str().len())
 }
 
 /// Preload OpenVINO + GenAI `.so` libraries in dependency order with `RTLD_NOW | RTLD_GLOBAL`
-/// and configure process env vars so `openvino-finder` works even when `LD_LIBRARY_PATH` was unset.
+/// and bind both C APIs to the selected files without mutating process-wide environment variables.
 pub fn ensure_runtime_loaded(paths: &OpenVinoRuntimePaths) -> Result<()> {
     let res = PRELOAD_STATE.get_or_init(|| preload_once(paths).map_err(|e| format!("{e:#}")));
     match res {
@@ -138,26 +204,6 @@ pub fn ensure_runtime_loaded(paths: &OpenVinoRuntimePaths) -> Result<()> {
 }
 
 fn preload_once(paths: &OpenVinoRuntimePaths) -> Result<PreloadedHandles> {
-    // Build LD_LIBRARY_PATH including lib_dir and optional tbb_dir so any transitive loader lookup succeeds.
-    let mut search_dirs = vec![paths.lib_dir.clone()];
-    if let Some(tbb) = &paths.tbb_dir {
-        search_dirs.push(tbb.clone());
-    }
-    if let Some(existing) = env::var_os("LD_LIBRARY_PATH") {
-        for part in env::split_paths(&existing) {
-            if !search_dirs.iter().any(|d| d == &part) {
-                search_dirs.push(part);
-            }
-        }
-    }
-    let joined = env::join_paths(&search_dirs).context("join LD_LIBRARY_PATH")?;
-
-    // SAFETY: called once inside OnceLock before spawning OpenVINO worker lookups.
-    unsafe {
-        env::set_var("LD_LIBRARY_PATH", &joined);
-        env::set_var("OPENVINO_INSTALL_DIR", &paths.root);
-    }
-
     // Topological dependency order matching `readelf -d` findings from Phase 0.
     // Necessary because official Intel `.so` archives ship without RUNPATH=$ORIGIN.
     let load_order: &[(&str, bool)] = &[
@@ -208,6 +254,13 @@ fn preload_once(paths: &OpenVinoRuntimePaths) -> Result<PreloadedHandles> {
         handles.push(handle as usize);
         log::debug!("preloaded OpenVINO library {}", lib_path.display());
     }
+
+    let api = |name| {
+        find_library_file(&paths.lib_dir, name)
+            .with_context(|| format!("missing OpenVINO API {name}"))
+    };
+    openvino_sys::library::load_from(api("libopenvino_c.so")?).map_err(anyhow::Error::msg)?;
+    openvino_genai::load_from(api("libopenvino_genai_c.so")?).map_err(anyhow::Error::msg)?;
 
     log::info!(
         "OpenVINO runtime loaded from {} ({} libraries)",

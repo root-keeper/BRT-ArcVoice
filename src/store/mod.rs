@@ -4,6 +4,8 @@
 //! Hardened checksum-verified model and runtime store with atomic publish, in-place repair,
 //! safe archive extraction, and cross-process locking.
 
+mod archive;
+pub use archive::extract_archive_safe;
 pub mod downloader;
 pub mod hf_catalog;
 
@@ -18,7 +20,6 @@ use std::io::{self, Read};
 use std::os::fd::AsRawFd;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-use tar::Archive;
 
 const MARKER_NAME: &str = ".arcvoice";
 const HASH_BUF_SIZE: usize = 1024 * 1024;
@@ -431,88 +432,6 @@ pub fn decompress_gzip(src: &Path, dst: &Path) -> Result<()> {
     drop(out);
     fs::rename(&tmp, dst)?;
     Ok(())
-}
-
-/// Safely extract a `.tar.gz` or `.tar.zst` archive into `dest`, rejecting path traversal and unsafe symlinks.
-pub fn extract_archive_safe(archive_path: &Path, dest: &Path) -> Result<()> {
-    fs::create_dir_all(dest)?;
-    let canon_dest = dest.canonicalize()?;
-    let file = File::open(archive_path)
-        .with_context(|| format!("open archive {}", archive_path.display()))?;
-    let name = archive_path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-
-    if name.ends_with(".tar.zst") || name.ends_with(".tzst") {
-        let decoder = zstd::stream::Decoder::new(file)?;
-        unpack_tar_safe(Archive::new(decoder), &canon_dest)
-    } else if name.ends_with(".tar.gz") || name.ends_with(".tgz") {
-        let decoder = GzDecoder::new(file);
-        unpack_tar_safe(Archive::new(decoder), &canon_dest)
-    } else {
-        anyhow::bail!("unsupported archive format: {}", archive_path.display());
-    }
-}
-
-fn unpack_tar_safe<R: Read>(mut archive: Archive<R>, dest: &Path) -> Result<()> {
-    for entry_res in archive.entries().context("iterate tar entries")? {
-        let mut entry = entry_res.context("read tar entry")?;
-        let rel = entry.path().context("read entry path")?.into_owned();
-        if rel.is_absolute() {
-            anyhow::bail!("archive contains absolute path: {}", rel.display());
-        }
-        for comp in rel.components() {
-            if matches!(comp, Component::ParentDir | Component::RootDir | Component::Prefix(_)) {
-                anyhow::bail!("archive contains unsafe path traversal: {}", rel.display());
-            }
-        }
-        let target = dest.join(&rel);
-        let entry_type = entry.header().entry_type();
-        if entry_type.is_symlink() || entry_type.is_hard_link() {
-            let link_target = entry
-                .link_name()?
-                .context("link entry missing target")?
-                .into_owned();
-            if link_target.is_absolute() {
-                anyhow::bail!(
-                    "archive symlink targets absolute path: {}",
-                    link_target.display()
-                );
-            }
-            let parent = target.parent().unwrap_or(dest);
-            let resolved_check = normalize_lexical(&parent.join(&link_target));
-            if !resolved_check.starts_with(dest) {
-                anyhow::bail!(
-                    "archive symlink escapes destination: {} -> {}",
-                    rel.display(),
-                    link_target.display()
-                );
-            }
-        }
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        entry
-            .unpack(&target)
-            .with_context(|| format!("unpack {}", rel.display()))?;
-    }
-    Ok(())
-}
-
-fn normalize_lexical(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                out.pop();
-            }
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
 }
 
 /// Built-in pinned manifest for Whisper Large-v3 Turbo FP16 (from v3 `snapshots.json`).

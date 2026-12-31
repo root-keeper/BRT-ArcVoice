@@ -3,6 +3,9 @@
 
 //! Extended offline regression tests for ArcVoice v4 Phase 1 core modules.
 
+#[path = "support/runtime.rs"]
+mod runtime;
+
 use arc_voice::asr::openvino_rt::{discover_runtime, is_valid_lib_dir, resolve_runtime_layout};
 use arc_voice::audio::capture::compute_rms;
 use arc_voice::audio::chimes::{ChimeKind, ChimePlayer, synthesize_wav};
@@ -206,8 +209,7 @@ fn openvino_runtime_layout_discovery_all_layouts() {
     let intel_tbb = intel.join("runtime/3rdparty/tbb/lib");
     fs::create_dir_all(&intel_lib).unwrap();
     fs::create_dir_all(&intel_tbb).unwrap();
-    fs::write(intel_lib.join("libopenvino_c.so.2651"), b"").unwrap();
-    fs::write(intel_lib.join("libopenvino_genai_c.so.2651"), b"").unwrap();
+    runtime::write_runtime(&intel_lib, &intel_tbb);
     let l1 = resolve_runtime_layout(&intel).unwrap();
     assert_eq!(l1.lib_dir, intel_lib);
     assert_eq!(l1.tbb_dir, Some(intel_tbb));
@@ -216,8 +218,7 @@ fn openvino_runtime_layout_discovery_all_layouts() {
     let flat = dir.path().join("flat");
     let flat_lib = flat.join("lib");
     fs::create_dir_all(&flat_lib).unwrap();
-    fs::write(flat_lib.join("libopenvino_c.so"), b"").unwrap();
-    fs::write(flat_lib.join("libopenvino_genai_c.so"), b"").unwrap();
+    runtime::write_runtime(&flat_lib, &flat_lib);
     let l2 = resolve_runtime_layout(&flat).unwrap();
     assert_eq!(l2.lib_dir, flat_lib);
     assert_eq!(l2.tbb_dir, None);
@@ -225,8 +226,7 @@ fn openvino_runtime_layout_discovery_all_layouts() {
     // Layout 3: direct libraries inside <root>
     let direct = dir.path().join("direct");
     fs::create_dir_all(&direct).unwrap();
-    fs::write(direct.join("libopenvino_c.so"), b"").unwrap();
-    fs::write(direct.join("libopenvino_genai_c.so"), b"").unwrap();
+    runtime::write_runtime(&direct, &direct);
     let l3 = resolve_runtime_layout(&direct).unwrap();
     assert_eq!(l3.lib_dir, direct);
 
@@ -241,16 +241,8 @@ fn openvino_runtime_layout_discovery_all_layouts() {
     let mut xdg = XdgPaths::discover();
     xdg.runtime_dir_managed = dir.path().join("managed");
     fs::create_dir_all(xdg.runtime_dir_managed.join("openvino-2026/lib")).unwrap();
-    fs::write(
-        xdg.runtime_dir_managed.join("openvino-2026/lib/libopenvino_c.so"),
-        b"",
-    )
-    .unwrap();
-    fs::write(
-        xdg.runtime_dir_managed.join("openvino-2026/lib/libopenvino_genai_c.so"),
-        b"",
-    )
-    .unwrap();
+    let managed = xdg.runtime_dir_managed.join("openvino-2026/lib");
+    runtime::write_runtime(&managed, &managed);
 
     assert_eq!(discover_runtime(Some(&intel), &xdg).unwrap().root, intel);
     assert_eq!(

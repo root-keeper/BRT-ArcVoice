@@ -108,6 +108,7 @@ dependencies = [
  "log",
  "openvino",
  "openvino-genai",
+ "openvino-sys",
  "png",
  "regex",
  "relm4",

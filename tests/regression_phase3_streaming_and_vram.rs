@@ -9,6 +9,9 @@
 //! - Parallel warm-load while recording after idle unload
 //! - Smart inter-chunk spacing & punctuation rules
 
+#[path = "support/runtime.rs"]
+mod runtime;
+
 use arc_voice::asr::live_window::{
     LiveWindowConfig, SlidingWindowStream, align_uncommitted_start, common_normalized_prefix_len,
     normalize_word,
@@ -228,8 +231,7 @@ fn prepare_xdg(dir: &std::path::Path) -> XdgPaths {
     fs::write(giga.join("tokenizer.model"), b"x").unwrap();
     let rt = xdg.runtime_dir_managed.join("runtime/lib/intel64");
     fs::create_dir_all(&rt).unwrap();
-    fs::write(rt.join("libopenvino_c.so"), b"x").unwrap();
-    fs::write(rt.join("libopenvino_genai_c.so"), b"x").unwrap();
+    runtime::write_runtime(&rt, &xdg.runtime_dir_managed.join("runtime/3rdparty/tbb/lib"));
     xdg
 }
 
