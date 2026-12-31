@@ -2,7 +2,7 @@
 
 **Development resumed · 2026-12-31 · Stage 2 IN PROGRESS · Release blocked**
 
-`609d6da` The pinned full Whisper Large-v3 download, digest checks and Batch inference passed. Both Whisper variants activated and transcribed real audio twice through the GUI. Offline suite `managed-guard-suite.log` passed 91 tests with 20 ignored. Next step — Address the failing diagnostic privacy tests in diagnostics-red.log, then benchmark cold GigaAM and Whisper silence.
+`20747c9` The private GUI log now records resolution, recovery and failures without recording input paths, transcript text, credentials or arbitrary third-party log messages. Offline suite `diagnostics-final.log` passed 93 tests with 20 ignored. Next step — Compare bounded shapes and mask-aware GigaAM encoding on B580 against the unpadded reference and address Whisper silence.
 
 [Resume instructions](HANDOFF.md) · [Current defect and feature register](v4.1_features.md#section-h--410-execution-record) · [Original release gates](v4.1_features.md#section-g-sequential-v410-stabilization-plan--mandatory-release-gates)
 
