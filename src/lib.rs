@@ -7,6 +7,7 @@ pub mod asr;
 pub mod audio;
 pub mod config;
 pub mod controller;
+mod helper_process;
 pub mod history;
 pub mod ipc;
 pub mod languages;

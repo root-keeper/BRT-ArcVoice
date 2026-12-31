@@ -28,7 +28,7 @@ use arc_voice::ui::i18n::{STRINGS_EN, STRINGS_RU, UiLang};
 use arc_voice::ui::tray::{ICON_READY_PNG, ICON_REC_PNG, decode_png_to_ksni_icon};
 use arc_voice::wayland::clipboard::ClipboardSnapshot;
 use arc_voice::wayland::shortcuts::{
-    AUTOSTART_DESKTOP_NAME, TOGGLE_DESKTOP_NAME, install_kde_shortcut_in, set_autostart_in,
+    AUTOSTART_DESKTOP_NAME, DESKTOP_ICON, TOGGLE_DESKTOP_NAME, install_kde_shortcut_in, set_autostart_in,
 };
 use std::fs;
 use std::sync::{Arc, Mutex};
@@ -203,24 +203,26 @@ fn kde_shortcut_and_autostart_desktop_entry_generation() {
     let autostart_dir = dir.path().join("autostart");
 
     let sc_path =
-        install_kde_shortcut_in(&apps_dir, "/usr/bin/arc-voice --toggle", "arc-voice", false)
+        install_kde_shortcut_in(&apps_dir, "/usr/bin/arc-voice --toggle", DESKTOP_ICON, false)
             .unwrap();
     assert!(sc_path.ends_with(TOGGLE_DESKTOP_NAME));
     let sc_text = fs::read_to_string(&sc_path).unwrap();
+    assert!(sc_text.contains("Icon=org.byret.ArcVoice\n"));
     assert!(sc_text.contains("X-KDE-Shortcuts=Ctrl+Alt+S"));
     assert!(sc_text.contains("X-KDE-GlobalAccel-CommandShortcut=true"));
     assert!(sc_text.contains("NoDisplay=true"));
     assert!(sc_text.contains("Exec=/usr/bin/arc-voice --toggle"));
 
-    let auto_path = set_autostart_in(&autostart_dir, true, "/usr/bin/arc-voice", "arc-voice")
+    let auto_path = set_autostart_in(&autostart_dir, true, "/usr/bin/arc-voice", DESKTOP_ICON)
         .unwrap()
         .unwrap();
     assert!(auto_path.ends_with(AUTOSTART_DESKTOP_NAME));
     let auto_text = fs::read_to_string(&auto_path).unwrap();
     assert!(auto_text.contains("Exec=/usr/bin/arc-voice --minimized"));
+    assert!(auto_text.contains("Icon=org.byret.ArcVoice\n"));
     assert!(auto_text.contains("X-KDE-autostart-after=panel"));
 
-    set_autostart_in(&autostart_dir, false, "/usr/bin/arc-voice", "arc-voice").unwrap();
+    set_autostart_in(&autostart_dir, false, "/usr/bin/arc-voice", DESKTOP_ICON).unwrap();
     assert!(!auto_path.exists());
 }
 
@@ -582,4 +584,30 @@ fn hud_positions_nine_way_and_custom_models_dir() {
         ),
         Some(custom_tiny)
     );
+}
+
+#[test]
+fn desktop_helpers_reject_links_foreign_files_and_injected_keys() {
+    use std::os::unix::fs::symlink;
+    let dir = tempdir().unwrap();
+    let foreign = dir.path().join("unrelated");
+    let auto = dir.path().join(AUTOSTART_DESKTOP_NAME);
+    let toggle = dir.path().join(TOGGLE_DESKTOP_NAME);
+    let icon = "org.byret.ArcVoice";
+    fs::write(&foreign, "untouched").unwrap();
+    symlink(&foreign, &auto).unwrap();
+    symlink(&foreign, &toggle).unwrap();
+    assert!(install_kde_shortcut_in(dir.path(), "arc-voice --toggle", icon, false).is_err());
+    assert!(set_autostart_in(dir.path(), true, "arc-voice", icon).is_err());
+    assert!(set_autostart_in(dir.path(), false, "arc-voice", icon).is_err());
+    assert_eq!(fs::read_to_string(&foreign).unwrap(), "untouched");
+    assert!(auto.is_symlink() && toggle.is_symlink());
+    fs::remove_file(&auto).unwrap();
+    fs::remove_file(&toggle).unwrap();
+    assert!(set_autostart_in(dir.path(), true, "arc-voice\nHidden=true", icon).is_err());
+    assert!(install_kde_shortcut_in(dir.path(), "arc-voice --toggle", "test\rno", false).is_err());
+    fs::write(&auto, "foreign entry").unwrap();
+    assert!(set_autostart_in(dir.path(), false, "arc-voice", icon).is_err());
+    assert!(set_autostart_in(dir.path(), true, "arc-voice", icon).is_err());
+    assert_eq!(fs::read_to_string(auto).unwrap(), "foreign entry");
 }

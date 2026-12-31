@@ -25,7 +25,7 @@ use crate::ui::tray::{TrayAction, TrayController, TraySnapshot};
 use crate::wayland::clipboard::copy_text;
 use crate::wayland::shortcuts::{
     PortalShortcutEvent, PortalShortcutStatus, PortalShortcutsHandle, install_kde_shortcut,
-    set_autostart,
+    DESKTOP_ICON, persistent_executable, set_autostart,
 };
 use adw::prelude::*;
 use libadwaita as adw;
@@ -53,11 +53,12 @@ pub enum AppMsg {
     ToggleRecord,
     CancelRecord,
     RefreshMics,
+    MicsReady { sources: Option<Vec<AudioSource>>, manual: bool },
     OpenModels,
     OpenDictionary,
     TranscribeFilePrompt,
     TranscribeFilePath(PathBuf),
-    CopyHistoryItem(String),
+    CopyText(String),
     ClearHistory,
     SelectModelId(String),
     CommitModelSwitch(String),
@@ -83,7 +84,9 @@ pub enum AppMsg {
     SetAutostart(bool),
     ConfigurePortal,
     InstallKdeShortcut,
-    CopyCliCommand,
+    KdeFinished(bool),
+    AutostartFinished { enabled: bool, success: bool },
+    CopyFinished(bool),
     ModelsDialog(ModelsDialogEvent),
     DictionarySaved(Dictionary),
     HideOrQuit,
@@ -110,6 +113,9 @@ struct AppWidgets {
     lang_list: gtk4::ListBox,
     combo_paste: adw::ComboRow,
     combo_mic: adw::ComboRow,
+    btn_refresh_mics: gtk4::Button,
+    btn_kde: gtk4::Button,
+    sw_autostart: adw::SwitchRow,
     sw_mute: adw::SwitchRow,
     sw_whisper_live: adw::SwitchRow,
     sw_gigaam_live: adw::SwitchRow,
@@ -135,6 +141,13 @@ impl AppWidgets {
         self.lang_search.set_placeholder_text(Some(s.ph_search_language));
         self.combo_paste.set_title(s.lbl_paste_mode);
         self.combo_mic.set_title(s.lbl_microphone);
+        self.btn_refresh_mics.set_tooltip_text(Some(s.btn_refresh_mics));
+        self.sw_autostart.set_title(s.lbl_autostart);
+        self.btn_kde.set_label(if self.btn_kde.is_sensitive() {
+            s.btn_install_kde_shortcut
+        } else {
+            s.lbl_kde_registering
+        });
         self.sw_mute.set_title(s.lbl_mute_chimes);
         self.sw_whisper_live.set_title(s.lbl_whisper_live_exp);
         self.sw_gigaam_live.set_title(s.lbl_gigaam_live_exp);
@@ -157,6 +170,7 @@ pub struct ArcVoiceApp {
     inventory: ModelInventory,
     manager: Rc<ModelsManager>,
     model_ids: Rc<RefCell<Vec<String>>>,
+    mic_sources: Vec<AudioSource>,
     mic_names: Rc<RefCell<Vec<Option<String>>>>,
     active_model_langs: Vec<String>,
     portal_status: Option<PortalShortcutStatus>,
@@ -164,6 +178,8 @@ pub struct ArcVoiceApp {
     pending_model_switch: Option<gtk4::glib::SourceId>,
     history_items: Vec<TranscriptEntry>,
     history_dirty: bool,
+    copying: bool,
+    queued_copy: Option<String>,
     last_partial: String,
     fallback_banner: Option<FallbackNotice>,
     smoke_gui: bool,
@@ -381,7 +397,8 @@ impl ArcVoiceApp {
 
     fn save_and_push_cfg(&self) {
         if let Err(err) = self.cfg.save_to_file(&self.xdg.config_file()) {
-            log::warn!("failed to save config: {}", crate::logging::failure(&err));
+            log::warn!("Failed to save settings: {}", crate::logging::failure(&err));
+            self.toast(self.strings.err_settings_save);
         }
         if let Ok(guard) = self.controller.lock() {
             if let Some(ctrl) = guard.as_ref() {
@@ -604,33 +621,48 @@ impl ArcVoiceApp {
         self.update_mode_subtitle();
     }
 
-    fn refresh_mic_combo(&mut self) {
-        *self.suppress_signals.borrow_mut() = true;
-        let sources: Vec<AudioSource> = if self.smoke_gui { Vec::new() } else { list_sources().unwrap_or_default() };
-        let mut labels = vec![self.strings.lbl_mic_default.to_string()];
-        for s in &sources {
-            labels.push(s.description.clone());
+    fn scan_mics(&self, sender: &ComponentSender<Self>, manual: bool) {
+        if self.smoke_gui || !self.widgets.btn_refresh_mics.is_sensitive() {
+            return;
         }
+        self.widgets.btn_refresh_mics.set_sensitive(false);
+        let tx = sender.input_sender().clone();
+        std::thread::spawn(move || {
+            let sources = list_sources().ok();
+            let _ = tx.send(AppMsg::MicsReady { sources, manual });
+        });
+    }
+
+    fn refresh_mic_combo(&self) {
+        *self.suppress_signals.borrow_mut() = true;
+        let mut labels = vec![self.strings.lbl_mic_default.to_string()];
+        let mut names = vec![None];
+        for source in &self.mic_sources {
+            labels.push(source.description.clone());
+            names.push(Some(source.name.clone()));
+        }
+        let selected = names.iter().position(|name| name == &self.cfg.microphone)
+            .unwrap_or_else(|| {
+                // Preserve an unplugged source instead of displaying the wrong selection.
+                let status = if self.widgets.btn_refresh_mics.is_sensitive() {
+                    self.strings.lbl_mic_unavailable
+                } else {
+                    self.strings.lbl_mic_scanning
+                };
+                labels.push(format!("{} · {status}", self.cfg.microphone.as_deref().unwrap_or_default()));
+                names.push(self.cfg.microphone.clone());
+                names.len() - 1
+            });
         let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-        self.widgets
-            .combo_mic
-            .set_model(Some(&gtk4::StringList::new(&refs)));
-        let selected_idx = self
-            .cfg
-            .microphone
-            .as_ref()
-            .and_then(|name| sources.iter().position(|s| &s.name == name));
-        let selected = selected_idx.map(|idx| idx + 1).unwrap_or(0);
+        self.widgets.combo_mic.set_model(Some(&gtk4::StringList::new(&refs)));
         self.widgets.combo_mic.set_selected(selected as u32);
-        let tip = match selected_idx.and_then(|idx| sources.get(idx)) {
+        let tip = match selected.checked_sub(1).and_then(|i| self.mic_sources.get(i)) {
             Some(s) => format!("{} ({})", s.description, s.name),
-            None => self.strings.lbl_mic_default.to_string(),
+            None => labels[selected].clone(),
         };
         self.widgets.combo_mic.set_subtitle(&tip);
         self.widgets.combo_mic.set_tooltip_text(Some(&tip));
-        *self.mic_names.borrow_mut() = std::iter::once(None)
-            .chain(sources.into_iter().map(|s| Some(s.name)))
-            .collect();
+        *self.mic_names.borrow_mut() = names;
         *self.suppress_signals.borrow_mut() = false;
     }
 
@@ -666,7 +698,7 @@ impl ArcVoiceApp {
             let text_clone = entry.text.clone();
             let input_sender = sender.input_sender().clone();
             btn_copy.connect_clicked(move |_| {
-                let _ = input_sender.send(AppMsg::CopyHistoryItem(text_clone.clone()));
+                let _ = input_sender.send(AppMsg::CopyText(text_clone.clone()));
             });
             row.add_suffix(&btn_copy);
             list.append(&row);
@@ -954,6 +986,7 @@ impl Component for ArcVoiceApp {
             })
             .build();
         let combo_mic = adw::ComboRow::new();
+        combo_mic.set_use_markup(false);
         attach_combo_tooltip_factory(&combo_model);
         attach_combo_tooltip_factory(&combo_mode);
         attach_combo_tooltip_factory(&combo_paste);
@@ -1182,7 +1215,7 @@ impl Component for ArcVoiceApp {
         btn_copy_cli.connect_clicked({
             let tx = tx_ui.clone();
             move |_| {
-                let _ = tx.send(AppMsg::CopyCliCommand);
+                let _ = tx.send(AppMsg::CopyText("arc-voice --toggle".into()));
             }
         });
 
@@ -1329,8 +1362,11 @@ impl Component for ArcVoiceApp {
         });
         sw_autostart.connect_active_notify({
             let tx = tx_ui.clone();
+            let sup = Rc::clone(&sup);
             move |r| {
-                let _ = tx.send(AppMsg::SetAutostart(r.is_active()));
+                if !*sup.borrow() {
+                    let _ = tx.send(AppMsg::SetAutostart(r.is_active()));
+                }
             }
         });
 
@@ -1460,7 +1496,6 @@ impl Component for ArcVoiceApp {
             btn_models.set_label(s.btn_models);
             btn_dict.set_label(s.btn_dictionary);
             controls_group.set_title(s.grp_controls);
-            btn_refresh_mics.set_tooltip_text(Some(s.btn_refresh_mics));
             file_group.set_title(s.grp_file_transcribe);
             file_row.set_title(s.lbl_drop_hint);
             btn_pick_file.set_label(s.btn_transcribe_file);
@@ -1479,10 +1514,8 @@ impl Component for ArcVoiceApp {
             combo_hud.set_title(s.lbl_hud_position);
             sc_group.set_title(s.grp_shortcuts);
             kde_row.set_title(s.lbl_kde_shortcut);
-            btn_kde.set_label(s.btn_install_kde_shortcut);
             cli_row.set_title(s.lbl_cli_fallback);
             btn_copy_cli.set_tooltip_text(Some(s.btn_copy));
-            sw_autostart.set_title(s.lbl_autostart);
             spin_pause.set_title(s.lbl_vad_pause_sec);
             spin_pause.set_subtitle(s.lbl_vad_pause_sub);
             spin_idle.set_title(s.lbl_idle_unload);
@@ -1511,6 +1544,9 @@ impl Component for ArcVoiceApp {
             lang_list,
             combo_paste,
             combo_mic: combo_mic.clone(),
+            btn_refresh_mics,
+            btn_kde,
+            sw_autostart,
             sw_mute,
             sw_whisper_live,
             sw_gigaam_live,
@@ -1519,6 +1555,10 @@ impl Component for ArcVoiceApp {
             btn_configure_portal,
         };
         widgets.translate(strings);
+        if options.smoke_gui {
+            widgets.btn_kde.set_sensitive(false);
+            widgets.sw_autostart.set_sensitive(false);
+        }
 
         let tx = tx_ui.clone();
         let manager = ModelsManager::new(xdg.clone(), move |event| {
@@ -1534,6 +1574,7 @@ impl Component for ArcVoiceApp {
             engine_state: EngineState::Idle,
             inventory: ModelInventory::default(),
             model_ids: Rc::clone(&model_ids_slot),
+            mic_sources: Vec::new(),
             mic_names: Rc::clone(&mic_names_slot),
             active_model_langs: Vec::new(),
             portal_status: None,
@@ -1541,6 +1582,8 @@ impl Component for ArcVoiceApp {
             pending_model_switch: None,
             history_items: Vec::new(),
             history_dirty: false,
+            copying: false,
+            queued_copy: None,
             last_partial: String::new(),
             fallback_banner: None,
             smoke_gui: options.smoke_gui,
@@ -1557,6 +1600,7 @@ impl Component for ArcVoiceApp {
 
         model.refresh_portal();
         model.refresh_model_combo();
+        model.scan_mics(&sender, false);
         model.refresh_mic_combo();
         model.refresh_language_ui(&sender);
         model.rebuild_history_list(&sender);
@@ -1764,7 +1808,15 @@ impl Component for ArcVoiceApp {
             }
             AppMsg::ToggleRecord => self.send_cmd(ControllerCommand::Toggle),
             AppMsg::CancelRecord => self.send_cmd(ControllerCommand::Cancel),
-            AppMsg::RefreshMics => self.refresh_mic_combo(),
+            AppMsg::RefreshMics => self.scan_mics(&sender, true),
+            AppMsg::MicsReady { sources, manual } => {
+                self.widgets.btn_refresh_mics.set_sensitive(true);
+                if sources.is_none() && manual {
+                    self.toast(self.strings.err_mic_list);
+                }
+                self.mic_sources = sources.unwrap_or_default();
+                self.refresh_mic_combo();
+            }
             AppMsg::OpenModels => {
                 self.manager.sync(&self.cfg, &self.inventory, &self.engine_state);
                 self.manager.open(root, self.lang);
@@ -1797,9 +1849,15 @@ impl Component for ArcVoiceApp {
             AppMsg::TranscribeFilePath(path) => {
                 self.send_cmd(ControllerCommand::TranscribeFile(path));
             }
-            AppMsg::CopyHistoryItem(text) => {
-                if copy_text(&text).is_ok() {
-                    self.toast(self.strings.lbl_copied);
+            AppMsg::CopyText(text) => {
+                if self.copying {
+                    self.queued_copy = Some(text);
+                } else {
+                    self.copying = true;
+                    let tx = sender.input_sender().clone();
+                    std::thread::spawn(move || {
+                        let _ = tx.send(AppMsg::CopyFinished(copy_text(&text).is_ok()));
+                    });
                 }
             }
             AppMsg::ClearHistory => self.send_cmd(ControllerCommand::ClearHistory),
@@ -1996,26 +2054,75 @@ impl Component for ArcVoiceApp {
                 self.save_and_push_cfg();
             }
             AppMsg::SetAutostart(enabled) => {
-                self.cfg.autostart = enabled;
-                if let Ok(exe) = std::env::current_exe() {
-                    if let Err(err) = set_autostart(enabled, &exe, "arc-voice") {
-                        self.toast(&format!("{err:#}"));
-                    }
+                if self.smoke_gui || !self.widgets.sw_autostart.is_sensitive() {
+                    return;
                 }
-                self.save_and_push_cfg();
+                self.widgets.sw_autostart.set_sensitive(false);
+                let tx = sender.input_sender().clone();
+                let job = std::thread::Builder::new()
+                    .name("arcvoice-autostart".into())
+                    .spawn(move || {
+                        let outcome = persistent_executable().and_then(|exe| {
+                            set_autostart(enabled, &exe, DESKTOP_ICON)
+                        });
+                        if let Err(e) = &outcome {
+                            log::warn!("Autostart update failed: {}", crate::logging::failure(e));
+                        }
+                        let _ = tx.send(AppMsg::AutostartFinished { enabled, success: outcome.is_ok() });
+                    });
+                if job.is_err() {
+                    sender.input(AppMsg::AutostartFinished { enabled, success: false });
+                }
+            }
+            AppMsg::AutostartFinished { enabled, success } => {
+                self.widgets.sw_autostart.set_sensitive(true);
+                if success {
+                    self.cfg.autostart = enabled;
+                    self.save_and_push_cfg();
+                } else {
+                    *self.suppress_signals.borrow_mut() = true;
+                    self.widgets.sw_autostart.set_active(self.cfg.autostart);
+                    *self.suppress_signals.borrow_mut() = false;
+                    self.toast(self.strings.err_autostart);
+                }
             }
             AppMsg::ConfigurePortal => self.portal.configure(),
             AppMsg::InstallKdeShortcut => {
-                if let Ok(exe) = std::env::current_exe() {
-                    match install_kde_shortcut(&exe, "arc-voice") {
-                        Ok(_) => self.toast(self.strings.lbl_kde_installed),
-                        Err(err) => self.toast(&format!("{err:#}")),
-                    }
+                if self.smoke_gui || !self.widgets.btn_kde.is_sensitive() {
+                    return;
+                }
+                self.widgets.btn_kde.set_sensitive(false);
+                self.widgets.btn_kde.set_label(self.strings.lbl_kde_registering);
+                let tx = sender.input_sender().clone();
+                let job = std::thread::Builder::new()
+                    .name("arcvoice-kde-shortcut".into())
+                    .spawn(move || {
+                        let outcome = persistent_executable()
+                            .and_then(|exe| install_kde_shortcut(&exe, DESKTOP_ICON));
+                        if let Err(e) = &outcome {
+                            log::warn!("KDE shortcut failed: {}", crate::logging::failure(e));
+                        }
+                        let _ = tx.send(AppMsg::KdeFinished(outcome.is_ok()));
+                    });
+                if job.is_err() {
+                    sender.input(AppMsg::KdeFinished(false));
                 }
             }
-            AppMsg::CopyCliCommand => {
-                if copy_text("arc-voice --toggle").is_ok() {
-                    self.toast(self.strings.lbl_copied);
+            AppMsg::KdeFinished(success) => {
+                self.widgets.btn_kde.set_sensitive(true);
+                self.widgets.btn_kde.set_label(self.strings.btn_install_kde_shortcut);
+                self.toast(if success {
+                    self.strings.lbl_kde_installed
+                } else {
+                    self.strings.err_kde_register
+                });
+            }
+            AppMsg::CopyFinished(success) => {
+                self.copying = false;
+                if let Some(text) = self.queued_copy.take() {
+                    sender.input(AppMsg::CopyText(text));
+                } else {
+                    self.toast(if success { self.strings.lbl_copied } else { self.strings.err_copy });
                 }
             }
             AppMsg::ModelsDialog(ev) => match ev {

@@ -78,19 +78,13 @@ fn resolve_source_description(source: &PactlSource) -> String {
 
 /// Enumerate available microphone sources via `pactl -f json list sources`, excluding `.monitor` devices.
 pub fn list_sources() -> Result<Vec<AudioSource>> {
-    let output = Command::new("pactl")
-        .args(["-f", "json", "list", "sources"])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output()
-        .context("failed to execute pactl (is pipewire-pulse / pulseaudio-utils installed?)")?;
-
-    if !output.status.success() {
-        anyhow::bail!("pactl exited with status {}", output.status);
-    }
-
-    let raw = String::from_utf8_lossy(&output.stdout);
-    parse_pactl_sources_json(&raw)
+    let output = crate::helper_process::read(
+        Command::new("pactl").args(["-f", "json", "list", "sources"]),
+        Duration::from_secs(2),
+        4 * 1024 * 1024,
+    )
+    .context("list microphone sources via pactl")?;
+    parse_pactl_sources_json(&String::from_utf8_lossy(&output))
 }
 
 /// Parse JSON output from `pactl -f json list sources` (separated for unit testing).

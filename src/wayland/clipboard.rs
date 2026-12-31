@@ -3,9 +3,12 @@
 
 //! Wayland clipboard access via `wl-copy` and `wl-paste` with size/MIME-safe save & restore.
 
+use crate::helper_process;
 use anyhow::{Context, Result};
-use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Command;
+use std::time::Duration;
+
+const HELPER_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Default maximum clipboard text size saved/restored (1 MiB).
 pub const DEFAULT_MAX_CLIPBOARD_BYTES: usize = 1024 * 1024;
@@ -21,36 +24,24 @@ pub struct ClipboardSnapshot {
 ///
 /// Returns `None` if clipboard is empty, holds binary/non-text data, exceeds `max_bytes`, or `wl-paste` is unavailable.
 pub fn save_clipboard(max_bytes: usize) -> Option<ClipboardSnapshot> {
-    let types_out = Command::new("wl-paste")
-        .arg("--list-types")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    if !types_out.status.success() {
+    if max_bytes == 0 {
         return None;
     }
-
-    let types_raw = String::from_utf8_lossy(&types_out.stdout);
-    let mime = pick_text_mime(&types_raw)?;
-
-    let content_out = Command::new("wl-paste")
-        .args(["--no-newline", "--type", &mime])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    if !content_out.status.success() {
-        return None;
-    }
-    if content_out.stdout.len() > max_bytes {
-        return None;
-    }
-
-    Some(ClipboardSnapshot {
-        mime,
-        bytes: content_out.stdout,
-    })
+    let types = helper_process::read(
+        Command::new("wl-paste").arg("--list-types"),
+        HELPER_TIMEOUT,
+        32 * 1024,
+    )
+    .ok()?;
+    let mime = pick_text_mime(&String::from_utf8_lossy(&types))?;
+    let bytes = helper_process::read(
+        Command::new("wl-paste").args(["--no-newline", "--type", &mime]),
+        HELPER_TIMEOUT,
+        max_bytes,
+    )
+    .ok()?;
+    std::str::from_utf8(&bytes).ok()?;
+    Some(ClipboardSnapshot { mime, bytes })
 }
 
 /// Select the preferred plain-text MIME type from `wl-paste --list-types` output.
@@ -79,22 +70,10 @@ pub fn restore_clipboard(snapshot: &ClipboardSnapshot) -> Result<()> {
 }
 
 fn copy_bytes(mime: &str, bytes: &[u8]) -> Result<()> {
-    // wl-copy forks a background clipboard daemon that inherits piped stdio FDs;
-    // keep stderr directed to /dev/null so `child.wait()` returns immediately.
-    let mut child = Command::new("wl-copy")
-        .args(["--type", mime])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .context("failed to spawn wl-copy (is wl-clipboard installed?)")?;
-
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(bytes).context("write to wl-copy stdin")?;
-    }
-    let status = child.wait().context("wait for wl-copy")?;
-    if !status.success() {
-        anyhow::bail!("wl-copy exited with {status}");
-    }
-    Ok(())
+    helper_process::write(
+        Command::new("wl-copy").args(["--type", mime]),
+        HELPER_TIMEOUT,
+        bytes,
+    )
+    .context("copy to Wayland clipboard via wl-copy")
 }
