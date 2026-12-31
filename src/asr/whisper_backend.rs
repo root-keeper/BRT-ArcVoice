@@ -18,6 +18,13 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
+/// Reject digital silence, including quantization noise, even without VAD.
+/// Test short frames so a quiet word in a long silent file is not averaged out.
+fn has_signal(pcm: &[f32]) -> bool {
+    pcm.chunks(crate::audio::vad::VAD_CHUNK_SAMPLES)
+        .any(|frame| crate::audio::capture::compute_rms(frame) > 0.0001)
+}
+
 /// Whisper OpenVINO GenAI backend running on Intel Arc GPU.
 pub struct WhisperOpenVinoBackend {
     kind: ModelKind,
@@ -34,7 +41,10 @@ impl WhisperOpenVinoBackend {
         runtime_paths: &OpenVinoRuntimePaths,
     ) -> Result<Self> {
         anyhow::ensure!(
-            matches!(kind, ModelKind::WhisperLargeV3Turbo | ModelKind::WhisperLargeV3),
+            matches!(
+                kind,
+                ModelKind::WhisperLargeV3Turbo | ModelKind::WhisperLargeV3
+            ),
             "WhisperOpenVinoBackend does not support model {:?}",
             kind
         );
@@ -70,7 +80,7 @@ impl WhisperOpenVinoBackend {
     }
 
     fn decode_pcm(&mut self, pcm_16k: &[f32], language: &LanguageChoice) -> Result<String> {
-        if pcm_16k.is_empty() {
+        if !has_signal(pcm_16k) {
             return Ok(String::new());
         }
 
@@ -164,5 +174,20 @@ impl AsrBackend for WhisperOpenVinoBackend {
             vad,
             move |pcm| self.decode_pcm(pcm, &lang),
         )))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::has_signal;
+
+    #[test]
+    fn digital_silence_is_filtered_per_frame() {
+        assert!(!has_signal(&[]));
+        assert!(!has_signal(&[0.0; 32000]));
+        assert!(!has_signal(&[1.0 / 32768.0; 1024]));
+        let mut quiet = vec![0.0; 480000];
+        quiet[1234..1746].fill(0.0004);
+        assert!(has_signal(&quiet));
     }
 }

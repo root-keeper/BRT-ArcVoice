@@ -62,7 +62,8 @@ impl LiveWindowConfig {
             max_window_sec: 22.0,
             pre_roll_ms: 250,
             vad_threshold: DEFAULT_VAD_THRESHOLD,
-            energy_threshold: 0.010,
+            // Quiet speech can stay below -40 dBFS throughout a recording.
+            energy_threshold: 0.0015,
             min_commit_words: 2,
         }
     }
