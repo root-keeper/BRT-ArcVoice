@@ -17,6 +17,7 @@ use crate::audio::chimes::{ChimeKind, ChimePlayer};
 use crate::audio::file_decode::decode_audio_file;
 use crate::audio::vad::{DEFAULT_VAD_THRESHOLD, SileroVad};
 use crate::config::{AppConfig, PasteMode, TranscriptionMode, XdgPaths};
+use crate::logging::failure;
 use crate::history::{TranscriptEntry, TranscriptHistory};
 use crate::postprocess::dictionary::{Dictionary, format_output};
 use crate::store::{
@@ -216,7 +217,7 @@ impl WaylandOutputSink {
             match VirtualKeyboard::try_open() {
                 Ok(kb) => self.uinput = kb,
                 Err(err) => {
-                    log::warn!("uinput init error: {err}");
+                    log::warn!("Keyboard initialization failed: {}", failure(&err));
                     self.uinput = None;
                 }
             }
@@ -363,84 +364,51 @@ pub fn effective_transcription_mode(kind: &ModelKind, cfg: &AppConfig) -> Transc
 /// Resolve the initial startup model and OpenVINO runtime, falling back gracefully to TinyASR CPU
 /// when OpenVINO is missing or the configured model is absent.
 pub fn resolve_startup_plan(cfg: &AppConfig, xdg: &XdgPaths) -> StartupPlan {
-    let runtime = select_runtime(cfg, xdg).runtime;
+    choose_startup_plan(cfg, &ModelInventory::scan(cfg, xdg))
+}
+
+fn choose_startup_plan(cfg: &AppConfig, inventory: &ModelInventory) -> StartupPlan {
     let requested = ModelKind::from_id(&cfg.active_model).unwrap_or(ModelKind::TinyAsr {
         pack_id: "en-ru-uk".to_string(),
     });
-    let tiny_packs = list_installed_tinyasr_packs(cfg, xdg);
-    let first_tiny = tiny_packs
-        .first()
-        .map(|p| ModelKind::TinyAsr { pack_id: p.clone() });
-
-    if model_needs_openvino(&requested) {
-        if runtime.is_none() {
-            let fallback_notice = match &first_tiny {
-                Some(tiny) => FallbackNotice::OpenVinoMissingCpuFallback {
-                    requested: requested.id(),
-                    active: tiny.id(),
-                },
-                None => FallbackNotice::OpenVinoMissingNoTinyAsr {
-                    requested: requested.id(),
-                },
-            };
-            return StartupPlan {
-                model_to_load: first_tiny,
-                runtime: None,
-                fallback_notice: Some(fallback_notice),
-            };
-        }
-
-        if resolve_model_dir(&requested, cfg, xdg).is_some() {
-            return StartupPlan {
-                model_to_load: Some(requested),
-                runtime,
-                fallback_notice: None,
-            };
-        }
-    } else if resolve_model_dir(&requested, cfg, xdg).is_some() {
-        return StartupPlan {
-            model_to_load: Some(requested),
-            runtime,
-            fallback_notice: None,
-        };
-    }
-
-    // Fallback order: Whisper Turbo (if runtime ready) -> GigaAM-v3 (if runtime ready) -> any TinyASR pack.
-    if runtime.is_some() {
-        for cand in [
+    let missing_runtime = model_needs_openvino(&requested) && inventory.runtime.is_none();
+    let selected = if inventory.location(&requested).is_some() {
+        Some(requested.clone())
+    } else {
+        [
             ModelKind::WhisperLargeV3Turbo,
             ModelKind::GigaAmV3E2eRnnt,
             ModelKind::WhisperLargeV3,
-        ] {
-            if resolve_model_dir(&cand, cfg, xdg).is_some() {
-                return StartupPlan {
-                    model_to_load: Some(cand.clone()),
-                    runtime,
-                    fallback_notice: Some(FallbackNotice::ModelMissingFallback {
-                        requested: requested.id(),
-                        active: cand.id(),
-                    }),
-                };
-            }
+        ]
+        .into_iter()
+        .find(|kind| inventory.location(kind).is_some())
+        .or_else(|| inventory.runnable().next().map(|m| m.kind.clone()))
+    };
+    let fallback_notice = match &selected {
+        Some(active) if *active == requested => None,
+        Some(active) if missing_runtime => Some(FallbackNotice::OpenVinoMissingCpuFallback {
+            requested: requested.id(), active: active.id(),
+        }),
+        None if missing_runtime => Some(FallbackNotice::OpenVinoMissingNoTinyAsr {
+            requested: requested.id(),
+        }),
+        Some(active) => Some(FallbackNotice::ModelMissingFallback {
+            requested: requested.id(), active: active.id(),
+        }),
+        None => Some(FallbackNotice::NoModelInstalled),
+    };
+    log::info!("Engine startup plan requested={} selected={} runnable={} vad={}",
+        requested.id(), selected.as_ref().map(ModelKind::id).as_deref().unwrap_or("none"),
+        inventory.runnable().count(),inventory.shared_vad.is_some());
+    if missing_runtime {
+        log::warn!("GPU unavailable: install OpenVINO in Models or select a complete runtime");
+    } else if selected.is_none() {
+        log::info!("No runnable engine: install or import a model in Models");
+        if inventory.runtime.is_none() {
+            log::info!("For Intel GPU, install OpenVINO in Models");
         }
     }
-
-    if let Some(tiny) = first_tiny {
-        return StartupPlan {
-            model_to_load: Some(tiny.clone()),
-            runtime,
-            fallback_notice: Some(FallbackNotice::ModelMissingFallback {
-                requested: requested.id(),
-                active: tiny.id(),
-            }),
-        };
-    }
-
-    StartupPlan {
-        model_to_load: None,
-        runtime,
-        fallback_notice: Some(FallbackNotice::NoModelInstalled),
-    }
+    StartupPlan { model_to_load:selected, runtime:inventory.runtime.clone(), fallback_notice }
 }
 
 fn load_shared_vad(cfg: &AppConfig, xdg: &XdgPaths) -> Option<Arc<SileroVad>> {
@@ -450,7 +418,7 @@ fn load_shared_vad(cfg: &AppConfig, xdg: &XdgPaths) -> Option<Arc<SileroVad>> {
 /// Default production backend loader supporting TinyASR, Whisper OpenVINO, and GigaAM-v3 OpenVINO.
 ///
 /// GPU models run inside an isolated `--gpu-worker` subprocess when available so unloading or
-/// switching models reclaims 100% of GPU VRAM (`0.0 MiB`).
+/// switching models releases process-owned GPU allocations.
 pub fn default_backend_factory() -> BackendFactory {
     Box::new(|kind, cfg, xdg, runtime| {
         let model_dir = resolve_model_dir(kind, cfg, xdg)
@@ -551,7 +519,7 @@ fn ensure_precompiled_if_cold(
     }
     log::info!("cold GPU shader cache for {model_id}; running isolated --precompile subprocess");
     if let Err(err) = run_precompile_subprocess(&exe, model_id, model_dir, cache_dir, runtime_dir) {
-        log::warn!("--precompile subprocess failed for {model_id}: {err:#}; continuing in-process");
+        log::warn!("Precompile failed for {model_id}: {}, retrying on load", failure(&err));
     }
 }
 
@@ -769,6 +737,7 @@ pub fn deliver_transcript(
         return Ok((None, true));
     }
 
+    log::info!("Transcription completed model={model_id} elapsed={elapsed_sec:.3}s");
     let entry = history.push(model_id, &formatted, duration_sec, elapsed_sec);
 
     let mut paste_ok = true;
@@ -800,7 +769,7 @@ pub fn deliver_transcript(
                 paste_ok = false;
             }
             Err(err) => {
-                log::warn!("paste failed: {err}; text remains in clipboard");
+                log::warn!("Paste failed: {}, text remains in clipboard", failure(&err));
                 paste_ok = false;
             }
         }
@@ -934,7 +903,7 @@ impl Worker {
         }
         self.backend = None;
         self.standby_model = None;
-        let plan = resolve_startup_plan(&self.cfg, &self.xdg);
+        let plan = choose_startup_plan(&self.cfg, &self.inventory);
         self.runtime = plan.runtime.clone();
         if let Some(notice) = plan.fallback_notice {
             self.emit(ControllerEvent::FallbackNotice(notice));
@@ -974,7 +943,7 @@ impl Worker {
                 self.standby_cpu = Some(cpu);
             }
             Err(err) => {
-                log::warn!("failed to preload TinyASR CPU fallback: {err:#}");
+                log::warn!("CPU fallback preload failed: {}", failure(&err));
             }
         }
     }
@@ -1051,7 +1020,7 @@ impl Worker {
             }
             Err(err) => {
                 let msg = format!("Failed to load {model_id}: {err:#}");
-                log::error!("{msg}");
+                log::error!("Model load failed for {model_id}: {}", failure(&err));
                 if model_needs_openvino(&kind) {
                     if let Some(cpu) = self.standby_cpu.take() {
                         let cpu_id = cpu.kind().id();
@@ -1158,7 +1127,7 @@ impl Worker {
             }
             Ok(Err(err)) => {
                 let msg = format!("Failed to reload {}: {err:#}", pending.model_id);
-                log::error!("{msg}");
+                log::error!("Model reload failed for {}: {}", pending.model_id, failure(&err));
                 if let Some(cpu) = self.standby_cpu.take() {
                     let cpu_id = cpu.kind().id();
                     let langs = cpu.supported_languages();
@@ -1477,7 +1446,7 @@ impl Worker {
                     let _ = self.finish_pending_load();
                 }
                 let msg = format!("Audio capture failed: {err:#}");
-                log::error!("{msg}");
+                log::error!("Audio capture failed: {}", failure(&err));
                 self.emit(ControllerEvent::Error(msg));
                 self.chimes.play(ChimeKind::Error);
                 return;
@@ -1563,7 +1532,7 @@ impl Worker {
                         self.emit(ControllerEvent::UinputUnavailable);
                     }
                     if let Some(err) = outcome.error {
-                        log::error!("live streaming failed: {err}");
+                        log::error!("Live streaming interrupted on {model_id}");
                         self.emit(ControllerEvent::Error(err));
                         self.chimes.play(ChimeKind::Error);
                     } else if !outcome.cancelled {
@@ -1684,7 +1653,7 @@ impl Worker {
             },
             Err(err) => {
                 let err_msg = format!("{err:#}");
-                log::error!("batch transcription failed: {err_msg}");
+                log::error!("Batch transcription failed on {model_id}: {}", failure(&err));
                 // Instant hot-standby CPU fallback when a GPU worker fails mid-utterance.
                 if let Some(mut cpu) = self.standby_cpu.take() {
                     let cpu_id = cpu.kind().id();
@@ -1747,6 +1716,7 @@ impl Worker {
         self.set_state(EngineState::Transcribing {
             model_id: model_id.clone(),
         });
+        log::info!("Audio file transcription started model={model_id}");
         let decode_res = decode_audio_file(path);
         if self.pending_load.is_some() && !self.finish_pending_load() {
             self.last_activity = Instant::now();
@@ -1757,7 +1727,7 @@ impl Worker {
                 self.run_batch_over_pcm(&pcm, false);
             }
             Err(err) => {
-                log::error!("file decode failed for {}: {err:#}", path.display());
+                log::error!("Audio file decode failed: {}", failure(&err));
                 self.emit(ControllerEvent::Error(format!("{err:#}")));
                 self.chimes.play(ChimeKind::Error);
             }
@@ -2004,7 +1974,7 @@ fn emit_commit_chunk(text: &str, paste_mode: PasteMode, sink: &mut dyn OutputSin
             Ok(ok)
         }
         Err(err) => {
-            log::warn!("live paste failed: {err}");
+            log::warn!("Live paste failed: {}", failure(&err));
             Ok(false)
         }
     }

@@ -85,6 +85,7 @@ pub(super) async fn get(url: &str, offset: u64) -> Result<Response> {
         } else {
             "network request failed"
         };
+        log::warn!("HTTP request failed: {reason} offset={offset}");
         anyhow::anyhow!("{reason}")
     })?;
     log::info!(

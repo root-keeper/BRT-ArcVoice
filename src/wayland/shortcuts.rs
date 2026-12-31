@@ -83,7 +83,7 @@ impl PortalShortcutsHandle {
                     let (portal, session, status) = match setup_portal_session().await {
                         Ok(res) => res,
                         Err(err) => {
-                            log::info!("GlobalShortcuts portal unavailable: {err:#}");
+                            log::info!("GlobalShortcuts portal unavailable, check desktop portal support");
                             on_status(PortalShortcutStatus::Unavailable(format!("{err:#}")));
                             return;
                         }
@@ -108,7 +108,7 @@ impl PortalShortcutsHandle {
                                 match cmd {
                                     Some(PortalCmd::Configure) => {
                                         if portal.version() >= 2 {
-                                            if let Err(err) = portal
+                                            if let Err(_) = portal
                                                 .configure_shortcuts(
                                                     &session,
                                                     None,
@@ -116,7 +116,7 @@ impl PortalShortcutsHandle {
                                                 )
                                                 .await
                                             {
-                                                log::warn!("configure_shortcuts failed: {err}");
+                                                log::warn!("GlobalShortcuts configuration failed");
                                             }
                                         }
                                     }

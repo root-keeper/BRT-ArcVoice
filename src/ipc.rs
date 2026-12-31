@@ -169,7 +169,6 @@ impl IpcServer {
 
         let running = Arc::new(AtomicBool::new(true));
         let running_thr = Arc::clone(&running);
-        let path_thr = sock_path.clone();
 
         let handle = thread::Builder::new()
             .name("arcvoice-ipc".to_string())
@@ -201,7 +200,7 @@ impl IpcServer {
                         }
                         Err(err) => {
                             if running_thr.load(Ordering::Acquire) {
-                                log::warn!("IPC accept error on {}: {err}", path_thr.display());
+                                log::warn!("IPC accept failed: {:?}", err.kind());
                             }
                             break;
                         }

@@ -324,7 +324,7 @@ impl ArcVoiceApp {
 
     fn save_and_push_cfg(&self) {
         if let Err(err) = self.cfg.save_to_file(&self.xdg.config_file()) {
-            log::warn!("failed to save config: {err:#}");
+            log::warn!("failed to save config: {}", crate::logging::failure(&err));
         }
         if let Ok(guard) = self.controller.lock() {
             if let Some(ctrl) = guard.as_ref() {
@@ -1408,7 +1408,7 @@ impl Component for ArcVoiceApp {
         }) {
             Ok(srv) => Some(srv),
             Err(err) => {
-                log::warn!("failed to bind IPC socket: {err:#}");
+                log::warn!("failed to bind IPC socket: {}", crate::logging::failure(&err));
                 None
             }
         };
@@ -1646,7 +1646,7 @@ impl Component for ArcVoiceApp {
                             if self.cfg.active_model != *model_id {
                                 self.cfg.active_model = model_id.clone();
                                 if let Err(error) = self.cfg.save_to_file(&self.xdg.config_file()) {
-                                    log::warn!("Failed to persist activated model: {error:#}");
+                                    log::warn!("Failed to persist activated model: {}", crate::logging::failure(&error));
                                 }
                             }
                             if self.fallback_banner.take().is_some() {

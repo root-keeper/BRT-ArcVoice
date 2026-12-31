@@ -136,14 +136,14 @@ impl Dictionary {
             Ok(text) => text,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Self::default(),
             Err(err) => {
-                log::warn!("failed to read dictionary {}: {err}", path.display());
+                log::warn!("Failed to read dictionary: {:?}, using defaults", err.kind());
                 return Self::default();
             }
         };
         match serde_json::from_str::<Self>(&raw) {
             Ok(dict) => dict,
             Err(err) => {
-                log::warn!("corrupted dictionary {}: {err}; using empty", path.display());
+                log::warn!("Invalid dictionary at line {}, column {}, using defaults", err.line(), err.column());
                 Self::default()
             }
         }

@@ -159,7 +159,7 @@ pub fn install_from(
         )?;
         log::info!("OpenVINO runtime layout validated and published");
         if let Err(err) = fs::remove_file(&path) {
-            log::warn!("Cannot remove verified archive after installation: {err}");
+            log::warn!("Cannot remove verified archive after installation: {:?}", err.kind());
         }
         let _ = fs::remove_dir(stage);
         report(100, 0.0);

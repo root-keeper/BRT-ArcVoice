@@ -419,13 +419,20 @@ impl ModelsManager {
         + Send
         + 'static,
     ) {
-        if !self.transfer.borrow_mut().start(label.clone(), job) {
+        let operation = label.clone();
+        if !self
+            .transfer
+            .borrow_mut()
+            .start(label.clone(), move |cancel, progress| {
+                log::info!("Started store operation: {operation}");
+                job(cancel, progress)
+            })
+        {
             return;
         }
         self.cancelled.set(false);
         self.set_error(None);
         self.rebuild();
-        log::info!("Started store operation: {label}");
         let weak = Rc::downgrade(self);
         glib::timeout_add_local(Duration::from_millis(75), move || {
             let Some(m) = weak.upgrade() else {
@@ -463,7 +470,10 @@ impl ModelsManager {
                     });
                 }
                 Err(err) => {
-                    log::warn!("Store operation failed: {label}: {err:#}");
+                    log::warn!(
+                        "Store operation failed: {label}: {}",
+                        crate::logging::failure(&err)
+                    );
                     m.hide_progress();
                     m.set_error(Some(if m.cancelled.get() {
                         s.lbl_cancelled.into()
@@ -557,7 +567,7 @@ impl ModelsManager {
                             (m.emit)(ModelsDialogEvent::FolderChanged(folder, Some(path)));
                         }
                         Err(error) => {
-                            log::warn!("Rejected local folder for {folder:?}: {error}");
+                            log::warn!("Local import failed validation for {folder:?}, check required files and model variant");
                             m.set_error(Some(error));
                         }
                     }

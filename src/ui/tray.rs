@@ -335,8 +335,8 @@ impl TrayController {
             Ok(handle) => Self {
                 handle: Some(handle),
             },
-            Err(err) => {
-                log::info!("system tray unavailable ({err}); continuing without tray icon");
+            Err(_) => {
+                log::info!("System tray unavailable, check StatusNotifierWatcher");
                 Self { handle: None }
             }
         }

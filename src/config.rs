@@ -273,7 +273,7 @@ impl AppConfig {
             Ok(text) => text,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Self::default(),
             Err(err) => {
-                log::warn!("failed to read config {}: {err}; using defaults", path.display());
+                log::warn!("Failed to read config: {:?}, using defaults", err.kind());
                 return Self::default();
             }
         };
@@ -281,10 +281,7 @@ impl AppConfig {
         match serde_json::from_str::<Self>(&raw) {
             Ok(cfg) => cfg,
             Err(err) => {
-                log::warn!(
-                    "corrupted config {}: {err}; falling back to defaults",
-                    path.display()
-                );
+                log::warn!("Invalid config at line {}, column {}, using defaults", err.line(), err.column());
                 Self::default()
             }
         }

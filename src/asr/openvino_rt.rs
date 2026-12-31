@@ -138,10 +138,25 @@ pub struct RuntimeSelection {
     pub stale_preference: bool,
 }
 
+fn probe(path: &Path, source: &str) -> Option<OpenVinoRuntimePaths> {
+    let result = resolve_runtime_layout(path);
+    let status = if result.is_some() {
+        "complete"
+    } else if !path.is_absolute() {
+        "relative path rejected"
+    } else if !path.is_dir() {
+        "missing or inaccessible"
+    } else {
+        "incomplete, check GenAI, Core, TBB and Intel GPU libraries"
+    };
+    log::info!("OpenVINO runtime probe source={source} status={status}");
+    result
+}
+
 /// A removable drive can return later. Preserve its preference until explicitly reset.
 pub fn select_runtime(cfg: &AppConfig, xdg: &XdgPaths) -> RuntimeSelection {
     if let Some(path) = cfg.custom_runtime_dir.as_deref() {
-        if let Some(runtime) = resolve_runtime_layout(path) {
+        if let Some(runtime) = probe(path, "custom") {
             return RuntimeSelection {
                 runtime: Some(runtime),
                 stale_preference: false,
@@ -150,7 +165,15 @@ pub fn select_runtime(cfg: &AppConfig, xdg: &XdgPaths) -> RuntimeSelection {
         log::warn!("Saved OpenVINO folder unavailable or incomplete, checking managed storage");
     }
     let storage = runtime_storage(cfg, xdg);
-    let runtime = resolve_runtime_layout(&storage).or_else(|| {
+    let runtime = probe(
+        &storage,
+        if cfg.custom_models_dir.is_some() {
+            "storage"
+        } else {
+            "managed"
+        },
+    )
+    .or_else(|| {
         if storage != xdg.runtime_dir_managed {
             discover_runtime(None, xdg)
         } else {
@@ -185,13 +208,14 @@ pub fn require_runtime(
 
 pub fn discover_runtime(custom_dir: Option<&Path>, xdg: &XdgPaths) -> Option<OpenVinoRuntimePaths> {
     let dir = custom_dir.unwrap_or(&xdg.runtime_dir_managed);
-    let result = resolve_runtime_layout(dir);
-    log::debug!(
-        "runtime probe root={} found={}",
-        dir.display(),
-        result.is_some()
-    );
-    result
+    probe(
+        dir,
+        if custom_dir.is_some() {
+            "explicit"
+        } else {
+            "managed"
+        },
+    )
 }
 
 /// Avoid executing code during discovery. Require a local regular ELF64 x86-64
@@ -310,7 +334,6 @@ fn preload_once(paths: &OpenVinoRuntimePaths) -> Result<PreloadedHandles> {
             anyhow::bail!("dlopen({}) failed: {err_msg}", lib_path.display());
         }
         handles.push(handle as usize);
-        log::debug!("preloaded OpenVINO library {}", lib_path.display());
     }
 
     let api = |name| {
@@ -320,11 +343,7 @@ fn preload_once(paths: &OpenVinoRuntimePaths) -> Result<PreloadedHandles> {
     openvino_sys::library::load_from(api("libopenvino_c.so")?).map_err(anyhow::Error::msg)?;
     openvino_genai::load_from(api("libopenvino_genai_c.so")?).map_err(anyhow::Error::msg)?;
 
-    log::info!(
-        "OpenVINO runtime loaded from {} ({} libraries)",
-        paths.lib_dir.display(),
-        handles.len()
-    );
+    log::info!("OpenVINO runtime loaded ({} libraries)", handles.len());
     Ok(PreloadedHandles(handles))
 }
 

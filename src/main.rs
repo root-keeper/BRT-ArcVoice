@@ -266,7 +266,6 @@ fn main() -> Result<()> {
     }
 
     // GUI launch path
-    let _ = RotatingFileLogger::init(xdg.log_file(), log::LevelFilter::Info);
     let options = AppLaunchOptions {
         minimized: args.iter().any(|a| a == "--minimized"),
         smoke_gui: args.iter().any(|a| a == "--smoke-gui"),
@@ -277,7 +276,12 @@ fn main() -> Result<()> {
         return Ok(());
     };
 
+    if RotatingFileLogger::init(xdg.log_file(), log::LevelFilter::Info).is_err() {
+        eprintln!("Cannot open the private ArcVoice log. Check cache permissions.");
+    }
+    log::info!("ArcVoice {} started smoke={} minimized={}", env!("CARGO_PKG_VERSION"), options.smoke_gui, options.minimized);
     run_gui(lock, options);
+    log::info!("ArcVoice stopped");
     Ok(())
 }
 
