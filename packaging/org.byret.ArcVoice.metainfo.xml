@@ -22,6 +22,11 @@
     <name>ByReT (FqU)</name>
   </developer>
   <releases>
+    <release version="4.1.0" type="development" date="2026-12-31">
+      <description>
+        <p>Install and import speech models in the application, manage GPU caches, and recover interrupted transfers.</p>
+      </description>
+    </release>
     <release version="4.0.0" date="2026-12-30">
       <description>
         <p>Complete Rust + GTK4/Relm4 rewrite with native TinyASR live streaming, isolated OpenVINO GPU worker, 100-language picker, and cross-distro Wayland packaging.</p>

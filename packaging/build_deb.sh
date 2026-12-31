@@ -8,7 +8,7 @@ set -euo pipefail
 BIN_PATH="$1"
 DISTRO_TAG="$2"   # e.g. ubuntu24.04 or debian13
 OUT_DIR="$3"
-VERSION="${4:-4.0.0}"
+VERSION="${4:-4.1.0}"
 
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT

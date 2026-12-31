@@ -1,6 +1,6 @@
 # Maintainer: ByReT (FqU) <https://github.com/root-keeper/BRT-ArcVoice>
 pkgname=brt-arcvoice
-pkgver=4.0.0
+pkgver=4.1.0
 pkgrel=1
 pkgdesc="Local Wayland speech-to-text for Intel Arc GPU (OpenVINO) and CPU (TinyASR)"
 arch=('x86_64')
@@ -26,8 +26,9 @@ optdepends=(
 )
 provides=('arc-voice')
 conflicts=('arc-voice')
-source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
-sha256sums=('SKIP')
+# Place the matching source archive beside PKGBUILD before running makepkg.
+source=("${pkgname}-${pkgver}-source.tar.gz")
+sha256sums=('9a02d2a3abb3d91432e9ebde3c093173133e03b3f5817a5ea31759e998803dad')
 
 prepare() {
   cd "BRT-ArcVoice-${pkgver}"

@@ -1,5 +1,5 @@
 Name:           brt-arcvoice
-Version:        4.0.0
+Version:        4.1.0
 Release:        1%{?dist}
 Summary:        Local Wayland speech-to-text for Intel Arc GPU (OpenVINO) and CPU (TinyASR)
 License:        GPL-3.0-or-later
@@ -55,5 +55,8 @@ install -Dm644 %{_sourcedir}/THIRD-PARTY.txt \
 %doc %{_datadir}/doc/%{name}/THIRD-PARTY.txt
 
 %changelog
+* Thu Dec 31 2026 ByReT (FqU) - 4.1.0-1
+- Improve model setup, runtime installation, streaming and desktop integration.
+
 * Wed Dec 30 2026 ByReT (FqU) - 4.0.0-1
 - Initial v4 Rust + GTK4/Relm4 release for Linux Wayland

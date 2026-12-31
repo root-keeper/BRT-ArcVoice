@@ -9,7 +9,7 @@ set -euo pipefail
 BIN_PATH="$1"
 RUNTIME_STUB="$2"  # AppImage type2-runtime x86_64 binary
 OUT_DIR="$3"
-VERSION="${4:-4.0.0}"
+VERSION="${4:-4.1.0}"
 
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
