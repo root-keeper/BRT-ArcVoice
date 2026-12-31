@@ -1,8 +1,8 @@
 # BRT™ ArcVoice 4.1.0 development handoff
 
-**2026-12-31 · Development resumed · Stage 1 IN PROGRESS · Release NO-GO**
+**2026-12-31 · Development resumed · Stage 2 IN PROGRESS · Release NO-GO**
 
-Continue in the existing checkout on `release/v4.1.0`. `d7c2d8b` CPU and Intel GPU GUI setup passed on private Sway with real assets from loopback HTTPS. Migration, cancel, resume and restart were exercised. Offline suite `manager-optimized.log` passed 85 tests with 19 ignored. **Next step** — Recover from killed GPU workers (gpu-kill-red.log and gpu-worker-red.log), then resolve remaining Stage 2 items. No 4.1 package or release gate accepted. See Section H for current item statuses. The original transfer notes below record the starting environment and historical evidence.
+Continue in the existing checkout on `release/v4.1.0`. `8b15f6c` An owned worker killed during idle, Batch and Live recovered on Arc B580. Live commits are never replayed. Offline suite `worker-suite2.log` passed 87 tests with 20 ignored. **Next step** — Harden managed snapshot repair, deletion and cancellation before the Large-v3 GUI transfer. Add privacy-safe lifecycle diagnostics. No 4.1 package or release gate accepted. See Section H for current item statuses. The original transfer notes below record the starting environment and historical evidence.
 
 ## Resume in this checkout
 
@@ -17,8 +17,8 @@ git remote get-url origin
 source /home/fqu/.cache/arcvoice-41/env
 ```
 
-- Remote `https://github.com/root-keeper/BRT-ArcVoice.git` matched the local base at intake. Remote HEAD, `main` and `v4.0.0` resolved to `b3b43d3`. This checkout uses SHA-256 Git object IDs. The last code commit is `18a3b77`. The register and roadmap commit is `5fe726e`. The handoff commit is its immediate child, `docs: checkpoint the local 4.1 development handoff`. Recover the exact checkpoint ID even after later commits with `git log -1 --format='%H %s' --fixed-strings --grep='docs: checkpoint the local 4.1 development handoff'`.
-- All source and test changes are committed, including unfinished work. No patch, stash, rebase or other checkout is needed. Leave any later changes intact. All build, download and test jobs for this checkpoint finished. No automatic task was scheduled.
+- Remote `https://github.com/root-keeper/BRT-ArcVoice.git` matched the local base at intake. Remote HEAD, `main` and `v4.0.0` resolved to `b3b43d3`. This checkout uses SHA-256 Git object IDs. At the original pause the last code commit was `18a3b77`. The register and roadmap commit is `5fe726e`. The handoff commit is its immediate child, `docs: checkpoint the local 4.1 development handoff`. Recover the exact checkpoint ID even after later commits with `git log -1 --format='%H %s' --fixed-strings --grep='docs: checkpoint the local 4.1 development handoff'`.
+- The original transfer included all pending source and test changes. No patch, stash, rebase or other checkout is needed. Leave any later changes intact. All build, download and test jobs for this checkpoint finished. No automatic task was scheduled.
 - Read [AGENTS.md](../AGENTS.md), then [Section H of the register](v4.1_features.md#section-h--410-execution-record) for status by item, evidence and acceptance, and [the roadmap](ROADMAP.md) for the eight stages. The original backlog and complete audit through Section G are preserved byte for byte as a prefix from `ed85301`, including the owner's previously uncommitted changes. Consult Section B for the existing reproductions. Historical 4.0 measurements and build notes remain in `git show b3b43d3:docs/HANDOFF.md` and [v4 features](v4_features.md).
 
 ## Scope and evidence at the pause
@@ -57,7 +57,7 @@ The Bash environment file above and diagnostic helpers are local to this host, o
 
 - `AV=/home/fqu/.cache/arcvoice-41` holds helpers, logs, locally extracted tools and `target`. `V4=/home/fqu/.cache/arcvoice-v4-spike` holds prior fixtures and build caches. The environment reuses `CARGO_HOME=$V4/cargo-home`, sets `CARGO_TARGET_DIR=$AV/target`, three jobs and zero dev/test debug info. Keep `PKG_CONFIG_PATH=$V4/layer-shell-sysroot/usr/lib/x86_64-linux-gnu/pkgconfig` for the local layer-shell development files.
 - `M=/home/fqu/AI-Models/arcvoice-v4.1-dev` holds the pinned catalog, `xdg/{config,data}`, `run` and `tmp`. The helper directs XDG config, data, runtime, TMPDIR and HF_HOME there, uses `$AV/cache` for XDG cache and unsets `ARCVOICE_*`, `LD_LIBRARY_PATH`, the display variables and the session bus address. Create a fresh empty profile for each clean-start test. These variables alone do not isolate desktop input or portals. Use a private compositor and bus, simulated input and fixture audio. Avoid running the full ignored hardware suite on the host. `tests/hw_regression.rs` includes host paths and desktop interaction. Even `--smoke-gui` can create a portal session.
-- Existing models under `/home/fqu/AI-Models/speech` (`$SPEECH`) include `tinyasr`, `whisper-large-v3-turbo-fp16-ov` and `gigaam-v3-e2e-rnnt-ov`. Full Large-v3 and Parakeet were absent at intake. No new weights were downloaded. `$M/catalog-pinned.json` records TinyASR revision `0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239`. The application still queries `main`.
+- Existing models under `/home/fqu/AI-Models/speech` (`$SPEECH`) include `tinyasr`, `whisper-large-v3-turbo-fp16-ov` and `gigaam-v3-e2e-rnnt-ov`. Full Large-v3 and Parakeet were absent at intake. No new weights were downloaded. `$M/catalog-pinned.json` records TinyASR revision `0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239`. The resumed application pins that revision.
 - Reuse `$V4/audio/{ru_sample.wav,en_sample.wav}` and `$V4/gigaam-export/{ru_feats.npy,rust_tokens.txt}` read-only. The Intel runtime is `$V4/openvino/openvino_genai_ubuntu24_2026.5.1.0_x86_64` with a sibling `.tar.gz`. The compact archives are under `$V4/dist-v4/`. Local SHA-256 values and payload sizes are in [MODEL_SOURCE.md](MODEL_SOURCE.md). HTTP lengths matched the Intel archive (142,799,953 bytes) and compact Zstandard archive (35,013,106 bytes).
 
 ## Checks completed before the pause
@@ -97,3 +97,5 @@ Run `bash "$AV/gui/run" PROFILE python3 -u "$AV/gui/drive.py" install` with a **
 ### First-run results
 
 The current GUI driver scripts in `$AV/gui` use the isolated launcher above. Run `cpu.py install`, `recovery.py` and `migration.py` in different new short profiles. The successful logs are cpu3.log, recovery1.log and migration2.log. The first debug CPU runs exceeded a 20 second test budget while still transcribing. Optimizing only the TinyASR crate in dev reduced CLI inference to 1.114 seconds for 11.29 seconds of Russian. CPU recognition included errors near the end. Acceptance checked reference words rather than exact match. The GPU profile gpu2 persists for the test-child-only kill.py reproduction. Do not run these scripts against a host desktop.
+
+Use `bash "$AV/gui/run" gpu2 bash "$AV/gui/worker-test"` for the ignored GigaAM recovery test, then `kill-idle.py` via the same isolated launcher. Do not relink test binaries during another cargo test run. The overlapping worker-suite run hit a transient executable permission error, then worker-suite2 completed in isolation.

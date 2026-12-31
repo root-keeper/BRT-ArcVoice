@@ -1,14 +1,14 @@
 # BRT™ ArcVoice 4.1.0 roadmap
 
-**Development resumed · 2026-12-31 · Stage 1 IN PROGRESS · Release blocked**
+**Development resumed · 2026-12-31 · Stage 2 IN PROGRESS · Release blocked**
 
-`d7c2d8b` CPU and Intel GPU GUI setup passed on private Sway with real assets from loopback HTTPS. Migration, cancel, resume and restart were exercised. Offline suite `manager-optimized.log` passed 85 tests with 19 ignored. Next step — Recover from killed GPU workers (gpu-kill-red.log and gpu-worker-red.log), then resolve remaining Stage 2 items.
+`8b15f6c` An owned worker killed during idle, Batch and Live recovered on Arc B580. Live commits are never replayed. Offline suite `worker-suite2.log` passed 87 tests with 20 ignored. Next step — Harden managed snapshot repair, deletion and cancellation before the Large-v3 GUI transfer. Add privacy-safe lifecycle diagnostics.
 
 [Resume instructions](HANDOFF.md) · [Current defect and feature register](v4.1_features.md#section-h--410-execution-record) · [Original release gates](v4.1_features.md#section-g-sequential-v410-stabilization-plan--mandatory-release-gates)
 
-Work continues in the existing `release/v4.1.0` checkout. No roadmap stage is complete. v4.0.0 is a published pre-release. v3.0.0 remains the stable version. The original v4.0 milestones and measurements are historical context in `git show b3b43d3:docs/ROADMAP.md` and [v4 features](v4_features.md). They do not establish 4.1 acceptance.
+Work continues in the existing `release/v4.1.0` checkout. Stage 1 passed its development workflows. Packaged gates remain pending. v4.0.0 is a published pre-release. v3.0.0 remains the stable version. The original v4.0 milestones and measurements are historical context in `git show b3b43d3:docs/ROADMAP.md` and [v4 features](v4_features.md). They do not establish 4.1 acceptance.
 
-## 1. Restore first launch — IN PROGRESS
+## 1. Restore first launch — VERIFIED ON DEVELOPMENT BUILD
 
 - [x] Preserve the audit at `ed85301`, confirm the baseline and isolate builds and fixtures.
 - [x] Detect both nested runtime layouts, validate dependencies and load Core and GenAI explicitly. Test extraction and Intel GPU enumeration with both archives. See `15729e4`.
@@ -19,10 +19,11 @@ Work continues in the existing `release/v4.1.0` checkout. No roadmap stage is co
 
 ## 2. Stabilize existing behavior — IN PROGRESS
 
-The transport and archive work above also resolves AUD-006/019 and new AUD-022/024 at their tested boundaries. This does not close Stage 1.
+The transport and archive work above also resolves AUD-006/019 and new AUD-022/024 at their tested boundaries.
 
 - [x] Finish app-owned transfers and transactional TinyASR.
-- [ ] Finish model repair and safe deletion. Unify CLI/GUI resolution and recovery after GPU worker termination.
+- [ ] Finish model repair and safe deletion. Verify documented CLI examples for every engine.
+- [x] Unify CLI/GUI resolution and recover after GPU worker termination.
 - [ ] Finish privacy-safe diagnostics, address cold GigaAM stalls and silence handling, bound live memory and shader cache usage.
 - [ ] Complete UI state and locale synchronization, literal replacements, asynchronous KDE integration, smoke isolation, IPC and file hardening, write reduction and documentation alignment.
 - [ ] Exercise each issue at the relevant integration boundary and retain regressions. Use Section H for item-level evidence.
