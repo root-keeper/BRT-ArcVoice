@@ -2,7 +2,7 @@
 
 **Development resumed · 2026-12-31 · Stage 1 IN PROGRESS · Release blocked**
 
-`926d6d7` The saved runtime preference now falls back visibly to managed storage. Explicit CLI paths remain strict. Offline suite `stale-runtime-suite.log` passed 64 tests with 18 ignored. Next step — Implement and exercise AUD-002 with both pinned archives.
+`601d3e6` Both pinned OpenVINO archives passed installation, loading and Intel GPU enumeration in runtime-install-real.log. Offline suite `runtime-install-suite.log` passed 67 tests with 19 ignored. Next step — Isolate GUI and desktop services, test runtime setup on a private compositor, then reconcile model activation.
 
 [Resume instructions](HANDOFF.md) · [Current defect and feature register](v4.1_features.md#section-h--410-execution-record) · [Original release gates](v4.1_features.md#section-g-sequential-v410-stabilization-plan--mandatory-release-gates)
 
