@@ -299,7 +299,7 @@ pub fn show_models_dialog<F>(
                         download_file_resumable(
                             OPENVINO_RUNTIME_URL,
                             &archive_path,
-                            143_654_912, // Fallback sanity hint ignored when Content-Length differs if needed
+                            store::OPENVINO_RUNTIME_SIZE,
                             &cancel,
                             move |p| {
                                 let _ = tx_p.send(DlMsg::Progress {
@@ -307,23 +307,8 @@ pub fn show_models_dialog<F>(
                                     progress: p,
                                 });
                             },
-                        )
-                        .or_else(|_| {
-                            download_file_resumable(
-                                OPENVINO_RUNTIME_URL,
-                                &archive_path,
-                                0,
-                                &cancel,
-                                |p| {
-                                    let _ = tx.send(DlMsg::Progress {
-                                        label: label.clone(),
-                                        progress: p,
-                                    });
-                                },
-                            )
-                        })?;
-                        let size = fs::metadata(&archive_path)?.len();
-                        verify_file(&archive_path, size, OPENVINO_RUNTIME_SHA256)?;
+                        )?;
+                        verify_file(&archive_path, store::OPENVINO_RUNTIME_SIZE, OPENVINO_RUNTIME_SHA256)?;
                         extract_archive_safe(&archive_path, &target_dir)?;
                         let _ = fs::remove_file(&archive_path);
                         Ok(())

@@ -73,6 +73,7 @@ impl SnapshotManifest {
 
 /// Pinned official Intel OpenVINO GenAI C/C++ runtime archive metadata.
 pub const OPENVINO_RUNTIME_VERSION: &str = "2026.5.1.0";
+pub const OPENVINO_RUNTIME_SIZE: u64 = 142_799_953;
 pub const OPENVINO_RUNTIME_URL: &str = "https://storage.openvinotoolkit.org/repositories/openvino_genai/packages/2026.5.1/linux/openvino_genai_ubuntu24_2026.5.1.0_x86_64.tar.gz";
 pub const OPENVINO_RUNTIME_SHA256: &str =
     "82448ac2dd1f89af7e69eb53885ef176ca3aae59e2c23d875fa23271116577b3";
