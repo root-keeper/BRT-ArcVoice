@@ -115,5 +115,5 @@ ArcVoice 4.1 first requests the compact Zstandard asset from the v4.0.0 release.
 
 ## 7. Future Backlog & Legacy Models
 
-- **4.1 backlog — NVIDIA Parakeet TDT 0.6B v3:** [nvidia/parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (`CC-BY-4.0` — verify license compatibility before integration; community ONNX/OpenVINO ports exist, `AsrBackend` trait reserves an extension slot for its TDT decoder).
+- **[v4.2.0 backlog](v4.2_features.md) — NVIDIA Parakeet TDT 0.6B v3**. The [upstream model](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), export format and license require verification before integration. No v4.1.0 manifest or download is planned.
 - **Archived v3 legacy — Qwen3-ASR 1.7B:** removed from v4; v3 provenance (`FqU/Qwen3-ASR-1.7B-OpenVINO-FP16-INT8` at `a99850c0b1778aa3bc8172d389f17ad4a22a9fef` and `circulus/Qwen3-ASR-1.7B-int8-ov` at `142e38bf26ca521dd361e833ce3d1d670cfdbae1`, Apache-2.0) is archived in `legacy/v3/src/snapshots.json`.

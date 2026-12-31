@@ -80,7 +80,7 @@ ArcVoice v4 is a **single compiled Rust binary** (`arc-voice`) with zero Python/
 
 ## 3. ASR Engine Abstraction (`AsrBackend`)
 
-Every recognition backend implements a unified trait designed for easy future expansion (explicitly including **Parakeet TDT 0.6B v3** + its TDT decoder):
+Every recognition backend implements a unified trait that can accommodate the Rust TDT decoder planned for [Parakeet in v4.2.0](v4.2_features.md).
 
 ```rust
 pub enum ModelKind {

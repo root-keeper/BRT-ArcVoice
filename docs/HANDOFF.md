@@ -2,9 +2,11 @@
 
 **2026-12-31 · Development resumed · Stage 2 IN PROGRESS · Release NO-GO**
 
-Continue in the existing checkout on `release/v4.1.0`. `34fda19` Bounded Live PCM, history and native TinyASR retention. Accelerated 90-minute capture peaked 4 KiB above the first minute. The real TinyASR silence test improved from 18732 to 128 KiB growth and preserved speech after the pause. Offline suite `capture-suite.log` passed 104 tests with 25 ignored. **Next step** — Reproduce stale locale and language search, verify VAD changes and exercise a real model switch. No 4.1 package or release gate accepted. See Section H for current item statuses. The original transfer notes below record the starting environment and historical evidence.
+Continue in the existing checkout on `release/v4.1.0`. `0e2901d` AUD-016 now resolves shared VAD from individual pack overrides and limits model language selection to supported choices. vad-path-red.log reproduced the missing reload and vad-path-green.log passed 17 targeted tests. The owner moved Parakeet to v4.2.0. The last full suite predates this targeted change. Offline suite `capture-suite.log` passed 104 tests with 25 ignored. **Next step** — Fix the live locale switch reproduced in loc9.log and repeat search and state checks in both languages. No 4.1 package or release gate accepted. See Section H for current item statuses. The original transfer notes below record the starting environment and historical evidence.
 
 ## Resume in this checkout
+
+**Current feature scope, updated by the owner on 2026-12-31.** Finish continuous listening, full Whisper Large-v3 Live and GigaAM-v3 Live optimization in v4.1.0. [Parakeet TDT 0.6B v3 is planned for v4.2.0](v4.2_features.md). Leave its downloads, implementation and verification for that release. The original four-item scope below describes the earlier transfer only.
 
 Use a fresh Bash shell on the same host. These commands inspect the checkpoint without changing Git state.
 
@@ -21,7 +23,7 @@ source /home/fqu/.cache/arcvoice-41/env
 - The original transfer included all pending source and test changes. No patch, stash, rebase or other checkout is needed. Leave any later changes intact. All build, download and test jobs for this checkpoint finished. No automatic task was scheduled.
 - Read [AGENTS.md](../AGENTS.md), then [Section H of the register](v4.1_features.md#section-h--410-execution-record) for status by item, evidence and acceptance, and [the roadmap](ROADMAP.md) for the eight stages. The original backlog and complete audit through Section G are preserved byte for byte as a prefix from `ed85301`, including the owner's previously uncommitted changes. Consult Section B for the existing reproductions. Historical 4.0 measurements and build notes remain in `git show b3b43d3:docs/HANDOFF.md` and [v4 features](v4_features.md).
 
-## Scope and evidence at the pause
+## Historical scope and evidence at the first pause
 
 | Work | VERIFIED | IMPLEMENTED | IN PROGRESS | OPEN |
 | --- | --- | --- | --- | --- |

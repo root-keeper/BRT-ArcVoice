@@ -33,7 +33,7 @@ This file defines mandatory rules, architectural invariants, and navigation poin
 ### 2.3 Git & Migration Policy
 - Continue locally on the existing `release/v4.1.0` branch in this checkout. Do not create another branch or worktree. Keep small local commits and record progress in Section H, HANDOFF and ROADMAP. No pushes, merges into main, protection changes, history rewrites or release publication.
 - Follow the owner mandate and safety boundaries in `docs/HANDOFF.md`. Do not capture the physical microphone, change the host or replace its installed package. Use local Podman for release builds. Owner acceptance remains mandatory.
-- The owner permits proportionate improvements with demonstrable product value. Resolve first-launch blockers and pass automated baseline workflows before implementing the four features. Preserve the historical audit.
+- The owner permits proportionate improvements with demonstrable product value. Resolve first-launch blockers and pass automated baseline workflows before implementing the three v4.1.0 features. [Parakeet TDT 0.6B v3](docs/v4.2_features.md) is planned for v4.2.0. Preserve the historical audit.
 - Do **not** delete or modify archived code in `legacy/` or `legacy/v3/`. Write all new v4 Rust code outside `legacy/`.
 - Keep `GEMINI.md` untracked (it is in `.gitignore`).
 

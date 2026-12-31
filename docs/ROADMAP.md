@@ -2,7 +2,7 @@
 
 **Development resumed · 2026-12-31 · Stage 2 IN PROGRESS · Release blocked**
 
-`34fda19` Bounded Live PCM, history and native TinyASR retention. Accelerated 90-minute capture peaked 4 KiB above the first minute. The real TinyASR silence test improved from 18732 to 128 KiB growth and preserved speech after the pause. Offline suite `capture-suite.log` passed 104 tests with 25 ignored. Next step — Reproduce stale locale and language search, verify VAD changes and exercise a real model switch.
+`0e2901d` AUD-016 now resolves shared VAD from individual pack overrides and limits model language selection to supported choices. vad-path-red.log reproduced the missing reload and vad-path-green.log passed 17 targeted tests. The owner moved Parakeet to v4.2.0. The last full suite predates this targeted change. Offline suite `capture-suite.log` passed 104 tests with 25 ignored. Next step — Fix the live locale switch reproduced in loc9.log and repeat search and state checks in both languages.
 
 [Resume instructions](HANDOFF.md) · [Current defect and feature register](v4.1_features.md#section-h--410-execution-record) · [Original release gates](v4.1_features.md#section-g-sequential-v410-stabilization-plan--mandatory-release-gates)
 
@@ -34,12 +34,11 @@ The transport and archive work above also resolves AUD-006/019 and new AUD-022/0
 - [ ] Review privacy, accessibility, localization, hotplug behavior, clipboard preservation, UI responsiveness and resource release. Register additional findings with priority, impact, fix and test evidence.
 - [ ] Before enabling feature development, resolve blockers and pass automated CPU, GPU, migration and resilience baseline workflows with clean XDG roots and no `ARCVOICE_*` overrides. The owner explicitly allows later manual sign-off.
 
-## 4. Deliver the original minor-release features — OPEN
+## 4. Deliver the three v4.1.0 features — OPEN
 
 - [ ] Optional continuous listening with explicit start/stop, waiting HUD, speech gating, bounded resources, safe clipboard use and no repeated insertions.
 - [ ] Full Whisper Large-v3 Live on Arc B580, measured against Batch for quality, punctuation, latency, throughput and memory.
 - [ ] GigaAM-v3 Live improvements beyond the cold-start fix, informed by actual IR inputs and state support.
-- [ ] Parakeet TDT 0.6B v3 with checked licensing, pinned weights, a real Rust decoder, local OpenVINO inference and validated language behavior.
 
 Each feature needs its own regressions and hardware or fixture evidence. Document concrete technical blockers and attempted alternatives. Keep unverified functionality out of stable claims.
 
@@ -63,6 +62,10 @@ Each feature needs its own regressions and hardware or fixture evidence. Documen
 
 - [ ] Complete Section F and all five gates in [the main register](v4.1_features.md). Supply exact manual steps and artifact hashes for the tested candidate. Record owner decisions explicitly.
 - [ ] Leave publication, merging, pushing, host installation and stable promotion to separate explicit authorization. This checkout has no 4.1 release candidate.
+
+## Planned for v4.2.0
+
+On 2026-12-31 the owner moved [NVIDIA Parakeet TDT 0.6B v3](v4.2_features.md) to v4.2.0. Its integration, models, license review and acceptance tests are excluded from the v4.1.0 release gates.
 
 ## Engineering authority and constraints
 

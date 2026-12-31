@@ -1,6 +1,6 @@
 # BRT™ ArcVoice — historical v3 license audit
 
-> **4.1 checkpoint · OPEN.** This report concerns the archived Python and Qt distribution. The current Rust application uses GPL-3.0-or-later for first-party code and icons. Preserve the Apache-2.0 TinyASR attribution. Models and OpenVINO binaries remain separate downloads. The 4.1 release still requires review of the final lockfile and bundled components, notices and corresponding source, including reqwest, rustls native roots, tempfile, the GTK stack and the separate Intel runtime notices. Verify Parakeet terms before enabling distribution. See [model sources](MODEL_SOURCE.md), [NOTICE](../NOTICE) and [the roadmap](ROADMAP.md). Historical file references below are relative to the v3 tree.
+> **4.1 checkpoint · OPEN.** This report concerns the archived Python and Qt distribution. The current Rust application uses GPL-3.0-or-later for first-party code and icons. Preserve the Apache-2.0 TinyASR attribution. Models and OpenVINO binaries remain separate downloads. The 4.1 release still requires review of the final lockfile and bundled components, notices and corresponding source, including reqwest, rustls native roots, tempfile, the GTK stack and the separate Intel runtime notices. The Parakeet license review belongs to [v4.2.0](v4.2_features.md). See [model sources](MODEL_SOURCE.md), [NOTICE](../NOTICE) and [the roadmap](ROADMAP.md). Historical file references below are relative to the v3 tree.
 
 Audit date: **2026-12-26**
 Branch: `dev/release-readiness-v3`
