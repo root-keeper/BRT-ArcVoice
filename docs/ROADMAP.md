@@ -2,7 +2,7 @@
 
 **Development resumed · 2026-12-31 · Stage 1 IN PROGRESS · Release blocked**
 
-`601d3e6` Both pinned OpenVINO archives passed installation, loading and Intel GPU enumeration in runtime-install-real.log. Offline suite `runtime-install-suite.log` passed 67 tests with 19 ignored. Next step — Isolate GUI and desktop services, test runtime setup on a private compositor, then reconcile model activation.
+`9d46d87` Isolated Wayland smoke, IPC and the GUI runtime download passed. GPU import reproduced the remaining NoModel deadlock. Offline suite `smoke-ipc-separated.log` passed 70 tests with 19 ignored. Next step — Repair activation after refresh and reset, then check the GigaAM transcript and restart.
 
 [Resume instructions](HANDOFF.md) · [Current defect and feature register](v4.1_features.md#section-h--410-execution-record) · [Original release gates](v4.1_features.md#section-g-sequential-v410-stabilization-plan--mandatory-release-gates)
 
