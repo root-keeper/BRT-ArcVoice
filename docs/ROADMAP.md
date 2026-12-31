@@ -2,7 +2,7 @@
 
 **Development resumed · 2026-12-31 · Stage 2 IN PROGRESS · Release blocked**
 
-`142daed` Literal dollar substitutions and regex captures passed in the GUI. A failed write now keeps the draft for retry without applying it. idle1.log also verified natural GPU standby after 60.95 s, a new worker and a second real transcript. Offline suite `dictionary-suite.log` passed 108 tests with 25 ignored. Next step — Harden private settings writes and desktop entry creation, then test asynchronous KDE registration in private Sway with controlled helper processes.
+`da7950a` Private Sway tested async shortcut registration, slow helpers, hotplug, autostart rollback and copy recovery. Settings now publish atomically (28a8a6e). Offline suite `desktop-suite2.log` passed 114 tests with 25 ignored. Next step — Measure SpinRow writes and quit-time flushing, remove the C API warning and reconcile packaging and documentation in AUD-021.
 
 [Resume instructions](HANDOFF.md) · [Current defect and feature register](v4.1_features.md#section-h--410-execution-record) · [Original release gates](v4.1_features.md#section-g-sequential-v410-stabilization-plan--mandatory-release-gates)
 
