@@ -8,6 +8,7 @@ use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::symlink;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use tar::Archive;
@@ -47,6 +48,7 @@ pub(super) fn extract_staged(
     );
     let stage = tempfile::Builder::new()
         .prefix(".extracting-")
+        .permissions(fs::Permissions::from_mode(0o700))
         .tempdir_in(parent)?;
     let file = File::open(archive).context("open runtime archive")?;
     let name = archive

@@ -316,6 +316,7 @@ impl ksni::Tray for ArcVoiceTray {
 }
 
 /// Optional handle to the live `ksni` system tray service.
+#[derive(Default)]
 pub struct TrayController {
     handle: Option<ksni::blocking::Handle<ArcVoiceTray>>,
 }

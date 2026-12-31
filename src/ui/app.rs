@@ -555,7 +555,7 @@ impl ArcVoiceApp {
 
     fn refresh_mic_combo(&mut self) {
         *self.suppress_signals.borrow_mut() = true;
-        let sources: Vec<AudioSource> = list_sources().unwrap_or_default();
+        let sources: Vec<AudioSource> = if self.smoke_gui { Vec::new() } else { list_sources().unwrap_or_default() };
         let mut labels = vec![self.strings.lbl_mic_default.to_string()];
         for s in &sources {
             labels.push(s.description.clone());
@@ -1346,9 +1346,20 @@ impl Component for ArcVoiceApp {
 
         // Spawn backend controller
         let ctrl_tx = tx_ui.clone();
-        let controller = Controller::spawn(xdg.clone(), cfg.clone(), dict.clone(), move |ev| {
+        let forward = move |ev| {
             let _ = ctrl_tx.send(AppMsg::ControllerEv(ev));
-        });
+        };
+        let controller = if options.smoke_gui {
+            Controller::spawn_with_all_hooks(
+                xdg.clone(), cfg.clone(), dict.clone(),
+                crate::controller::default_backend_factory(),
+                Box::new(crate::controller::DisabledOutputSink),
+                Box::new(|_, _| anyhow::bail!("Capture disabled during GUI smoke test")),
+                false, None, forward,
+            )
+        } else {
+            Controller::spawn(xdg.clone(), cfg.clone(), dict.clone(), forward)
+        };
         let controller_arc = Arc::new(Mutex::new(Some(controller)));
 
         // Spawn IPC server backed by the controller
@@ -1405,7 +1416,7 @@ impl Component for ArcVoiceApp {
 
         // Spawn system tray
         let tray_tx = tx_ui.clone();
-        let tray = TrayController::spawn(
+        let tray = if options.smoke_gui { TrayController::default() } else { TrayController::spawn(
             TraySnapshot {
                 lang,
                 status_text: strings.lbl_status_loading.to_string(),
@@ -1417,7 +1428,7 @@ impl Component for ArcVoiceApp {
             move |action| {
                 let _ = tray_tx.send(AppMsg::Tray(action));
             },
-        );
+        ) };
 
         // Build floating HUD (layer-shell or clean no-op fallback on GNOME)
         let hud = HudOverlay::new(cfg.hud_position);
@@ -1426,8 +1437,8 @@ impl Component for ArcVoiceApp {
         let portal_ev_tx = tx_ui.clone();
         let portal_st_tx = tx_ui.clone();
         let portal = if options.smoke_gui {
-            portal_row.set_subtitle("Skipped in --smoke-gui mode");
-            PortalShortcutsHandle::spawn(|_| {}, |_| {})
+            portal_row.set_sensitive(false);
+            PortalShortcutsHandle::disabled()
         } else {
             PortalShortcutsHandle::spawn(
                 move |ev| {

@@ -48,6 +48,11 @@ pub struct PortalShortcutsHandle {
 }
 
 impl PortalShortcutsHandle {
+    pub fn disabled() -> Self {
+        let (cmd_tx, _) = mpsc::unbounded_channel();
+        Self { cmd_tx }
+    }
+
     /// Start the `xdg-desktop-portal` `GlobalShortcuts` session on a background thread.
     ///
     /// Gracefully reports `PortalShortcutStatus::Unavailable` when the portal is missing,

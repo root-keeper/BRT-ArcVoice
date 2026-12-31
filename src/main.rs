@@ -35,9 +35,7 @@ fn main() -> Result<()> {
 
     // Fast IPC exit path (no GTK/OpenVINO initialization).
     if invoked_as_toggle && args.len() == 1 {
-        let reply = send_command(&xdg.ipc_socket(), IpcCommand::Toggle, Duration::from_millis(1500))?;
-        println!("{reply}");
-        return Ok(());
+        return ipc_cli(&xdg, IpcCommand::Toggle);
     }
 
     let first_arg = args.get(1).map(String::as_str);
@@ -248,6 +246,19 @@ fn main() -> Result<()> {
         _ => {}
     }
 
+    // libadwaita independently probes portal settings at initialization. Re-exec
+    // once with a child-local environment rather than mutating process state.
+    if args.iter().any(|a| a == "--smoke-gui")
+        && env::var("ADW_DISABLE_PORTAL").as_deref() != Ok("1")
+    {
+        use std::os::unix::process::CommandExt;
+        return Err(std::process::Command::new(env::current_exe()?)
+            .args(&args[1..])
+            .env("ADW_DISABLE_PORTAL", "1")
+            .exec()
+            .into());
+    }
+
     // GUI launch path
     let _ = RotatingFileLogger::init(xdg.log_file(), log::LevelFilter::Info);
     let options = AppLaunchOptions {
@@ -265,7 +276,17 @@ fn main() -> Result<()> {
 }
 
 fn ipc_cli(xdg: &XdgPaths, cmd: IpcCommand) -> Result<()> {
-    let reply = send_command(&xdg.ipc_socket(), cmd, Duration::from_millis(1500))?;
+    let reply = send_command(&xdg.ipc_socket(), cmd, Duration::from_millis(1500))
+        .map_err(|error| {
+            use std::io::ErrorKind::{ConnectionRefused, NotFound};
+            if error.downcast_ref::<std::io::Error>()
+                .is_some_and(|e| matches!(e.kind(), NotFound | ConnectionRefused))
+            {
+                anyhow::anyhow!("ArcVoice is not running. Start the application first.")
+            } else {
+                error
+            }
+        })?;
     println!("{reply}");
     Ok(())
 }

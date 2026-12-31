@@ -7,11 +7,11 @@ use anyhow::{Context, Result};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -71,11 +71,16 @@ impl SingleInstanceLock {
 
         let mut file = OpenOptions::new()
             .create(true)
+            .mode(0o600)
+            .truncate(false)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .read(true)
             .write(true)
             .open(&path)
             .with_context(|| format!("open lock file {}", path.display()))?;
 
+        let meta = file.metadata()?;
+        anyhow::ensure!(meta.is_file() && meta.nlink() == 1, "invalid instance lock");
         // SAFETY: valid open file descriptor passed to flock.
         let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
         if rc != 0 {
@@ -99,9 +104,20 @@ impl SingleInstanceLock {
     }
 }
 
+impl Drop for SingleInstanceLock {
+    fn drop(&mut self) {
+        // A concurrently spawned child may still hold the descriptor before exec.
+        // SAFETY: the lock file remains open until this method returns.
+        unsafe {
+            libc::flock(self._file.as_raw_fd(), libc::LOCK_UN);
+        }
+    }
+}
+
 /// Unix domain socket IPC server (`0o600` permissions) running on a dedicated accept thread.
 pub struct IpcServer {
     sock_path: PathBuf,
+    identity: (u64, u64),
     running: Arc<AtomicBool>,
     handle: Option<JoinHandle<()>>,
 }
@@ -119,14 +135,34 @@ impl IpcServer {
             fs::create_dir_all(parent)
                 .with_context(|| format!("create socket dir {}", parent.display()))?;
         }
-        if sock_path.exists() {
-            let _ = fs::remove_file(&sock_path);
+        if let Ok(meta) = sock_path.symlink_metadata() {
+            anyhow::ensure!(
+                meta.file_type().is_socket(),
+                "IPC path occupied by a non-socket"
+            );
+            match UnixStream::connect(&sock_path) {
+                Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => {
+                    fs::remove_file(&sock_path)?;
+                }
+                Ok(_) => anyhow::bail!("IPC server already running"),
+                Err(e) => return Err(e.into()),
+            }
         }
 
-        let listener = UnixListener::bind(&sock_path)
-            .with_context(|| format!("bind IPC socket {}", sock_path.display()))?;
-        fs::set_permissions(&sock_path, fs::Permissions::from_mode(0o600))
-            .with_context(|| format!("chmod 0600 {}", sock_path.display()))?;
+        // Bind inside a private directory. Publish without replacing a racing
+        // listener and without changing the process-wide umask.
+        let parent = sock_path.parent().context("missing IPC parent directory")?;
+        let stage = tempfile::Builder::new()
+            .prefix(".ipc-")
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir_in(parent)?;
+        let tmp = stage.path().join("s");
+        let listener = UnixListener::bind(&tmp).context("bind private IPC socket")?;
+        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600))?;
+        let meta = tmp.symlink_metadata()?;
+        let identity = (meta.dev(), meta.ino());
+        fs::hard_link(&tmp, &sock_path).context("publish IPC socket")?;
+        drop(stage);
         listener
             .set_nonblocking(true)
             .context("set IPC socket nonblocking")?;
@@ -176,6 +212,7 @@ impl IpcServer {
 
         Ok(Self {
             sock_path,
+            identity,
             running,
             handle: Some(handle),
         })
@@ -186,7 +223,11 @@ impl IpcServer {
         if let Some(handle) = self.handle.take() {
             let _ = handle.join();
         }
-        if self.sock_path.exists() {
+        if self
+            .sock_path
+            .symlink_metadata()
+            .is_ok_and(|m| m.file_type().is_socket() && (m.dev(), m.ino()) == self.identity)
+        {
             let _ = fs::remove_file(&self.sock_path);
         }
     }

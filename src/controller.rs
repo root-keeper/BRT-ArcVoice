@@ -146,6 +146,16 @@ pub trait OutputSink: Send {
     fn send_paste(&mut self, with_shift: bool) -> Result<bool>;
 }
 
+/// Smoke sessions must never register a keyboard or touch the clipboard.
+pub struct DisabledOutputSink;
+
+impl OutputSink for DisabledOutputSink {
+    fn save_clipboard(&mut self) -> Option<ClipboardSnapshot> { None }
+    fn copy_text(&mut self, _: &str) -> Result<()> { Ok(()) }
+    fn restore_clipboard(&mut self, _: &ClipboardSnapshot) -> Result<()> { Ok(()) }
+    fn send_paste(&mut self, _: bool) -> Result<bool> { Ok(false) }
+}
+
 /// Production Wayland output sink backed by `wl-copy`, `wl-paste`, and `/dev/uinput`.
 pub struct WaylandOutputSink {
     uinput: Option<VirtualKeyboard>,
