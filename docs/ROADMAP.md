@@ -1,6 +1,8 @@
 # BRT™ ArcVoice 4.1.0 roadmap
 
-**Local checkpoint · 2026-12-31 · Stage 1 IN PROGRESS · Release blocked**
+**Paused by owner for transfer · 2026-12-31 · Stage 1 IN PROGRESS · Release blocked**
+
+The last code change is `18a3b77`. Nested runtime loading, staged extraction and transport changes have scoped test evidence. The last offline run passed 62 tests with 18 ignored. No P0 workflow or release gate has passed end to end. No 4.1 package exists. Resume with the AUD-023 regression test, then finish the AUD-002 installer. All further checks and the remaining stages belong to the next session.
 
 [Resume instructions](HANDOFF.md) · [Current defect and feature register](v4.1_features.md#section-h--410-execution-record) · [Original release gates](v4.1_features.md#section-g-sequential-v410-stabilization-plan--mandatory-release-gates)
 

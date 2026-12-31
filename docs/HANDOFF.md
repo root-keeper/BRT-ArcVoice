@@ -1,56 +1,91 @@
 # BRT™ ArcVoice 4.1.0 development handoff
 
-**Status on 2026-12-31** · Local development, release blocked. The published v4.0.0 is a pre-release. v3.0.0 remains stable. No push, main merge, tag, release, host install, desktop reconfiguration or physical microphone capture is authorized.
+**2026-12-31 · Paused by owner for transfer · Stage 1 IN PROGRESS · Release NO-GO**
 
-## Resume here
+Continue in the existing checkout on `release/v4.1.0`. The next task is **AUD-023 together with the unfinished AUD-002 runtime installer**. The project still reports version 4.0.0. The owner identifies v4.0.0 as a published pre-release and v3.0.0 as the last stable release. No 4.1 candidate exists.
 
-- Use the existing checkout and branch `release/v4.1.0`. Remote HEAD, main and v4.0.0 matched `b3b43d3` at intake. Commit `ed85301` preserves the previously uncommitted audit byte for byte. Check `git status -sb` and `git log -8 --oneline` before resuming.
-- The [current register](v4.1_features.md#section-h--410-execution-record) tracks evidence, remaining checks and new findings. Sections A–G are the historical audit. The owner permits feature work once blockers are resolved and automated baseline workflows succeed. Section F and final package gates remain mandatory before stable publication.
-- Local environment only — source `~/.cache/arcvoice-41/env` from the checkout for builds, isolated XDG paths, temporary directories and test commands. It disconnects the host Wayland display and session bus. Keep them disconnected for tests. Logs and build output are under `$AV/logs` and `$CARGO_TARGET_DIR`. Test profiles, diagnostic runtimes and any new models belong under `$M` (`~/AI-Models/arcvoice-v4.1-dev`). Read existing models under `$SPEECH`, artifacts and fixtures under `$V4` without modifying them. Use a private compositor and DBus session for GUI tests. Do not run legacy desktop tests on the owner's session.
-- Latest verified change — `15729e4` (runtime layout, binding, staged extraction). `bash "$AV/check" name` runs the offline suite into a named log. `bash "$AV/check-runtime"` tests both real distributions with the most recently built runtime regression binary. Logs in `$AV/logs`.
-- Next operation — AUD-002/006. Replace the broken zero-size fallback, verify range/cancellation/proxy behavior and implement a pinned atomic installer under the selected storage root. GUI/worker E2E and all release gates remain open.
+## Resume in this checkout
 
-## Historical v4.0 development record
+Use a fresh Bash shell on the same host. These commands inspect the checkpoint without changing Git state.
 
-The original 2026-12-30 notes below describe pre-audit evidence only. They do not establish acceptance of 4.1.
+```bash
+cd '/home/fqu/ai/gemini/ArcVoice v3.1.0'
+git status --short --branch
+git log -9 --oneline
+git log -1 --format='%H %s'
+git remote get-url origin
+source /home/fqu/.cache/arcvoice-41/env
+```
 
-### v4.0 implementation report (2026-12-30)
+- Remote `https://github.com/root-keeper/BRT-ArcVoice.git` matched the local base at intake. Remote HEAD, `main` and `v4.0.0` resolved to `b3b43d3`. This checkout uses SHA-256 Git object IDs. The last code commit is `18a3b77`. The register and roadmap commit is `5fe726e`. The handoff commit is its immediate child, `docs: checkpoint the local 4.1 development handoff`. Recover the exact checkpoint ID even after later commits with `git log -1 --format='%H %s' --fixed-strings --grep='docs: checkpoint the local 4.1 development handoff'`.
+- All source and test changes are committed, including unfinished work. No patch, stash, rebase or other checkout is needed. Leave any later changes intact. All build, download and test jobs for this checkpoint finished. No automatic task was scheduled.
+- Read [AGENTS.md](../AGENTS.md), then [Section H of the register](v4.1_features.md#section-h--410-execution-record) for status by item, evidence and acceptance, and [the roadmap](ROADMAP.md) for the eight stages. The original backlog and complete audit through Section G are preserved byte for byte as a prefix from `ed85301`, including the owner's previously uncommitted changes. Consult Section B for the existing reproductions. Historical 4.0 measurements and build notes remain in `git show b3b43d3:docs/HANDOFF.md` and [v4 features](v4_features.md).
 
-- **Completed:**
-  - All v4 product, model, GUI, and packaging decisions are finalized ([docs/v4_features.md](v4_features.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md)).
-  - Superseded v3 Python/Qt/packaging files are archived under `legacy/v3/` (commit `1acec95` on `main`; Windows legacy scripts in `legacy/` untouched).
-  - **Phase 0 hardware & Rust verification is complete** (`docs/v4_features.md` §7.1):
-    - `Telegram TinyASR` (`en-ru-uk`, native Rust CPU AVX2): batch 28–41× RT, live 2.4× RT, 57–116 MiB RSS.
-    - `Whisper Large-v3 Turbo` (`openvino-genai 0.11.2` `dlopen`, Intel Arc B580): cold `9.55s`, warm `0.59s`, RU `0.244s`, EN `0.155s`.
-    - `GigaAM-v3 e2e_rnnt` (own FP16 OpenVINO IR export, `openvino 0.11.2` `dlopen`, Intel Arc B580): exact PyTorch match, warm `0.34s`, encoder `9.2 ms`, total **`78.5 ms` (143× RT)**.
-    - Trimmed OpenVINO GenAI `2026.5.1.0` runtime measured at **`38 MiB` `.tar.zst` / `47 MiB` `.tar.gz`** (`144 MiB` unpacked).
-  - Full documentation suite written before Phase 1 code begins (`AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/MODEL_SOURCE.md`, `docs/ROADMAP.md`, `docs/HANDOFF.md`, `docs/v4_features.md`).
-  - **Phase 1 (Rust core engine, backends & regression suite) is complete** (`docs/ROADMAP.md`):
-    - Vendored `third_party/tinyasr/` (832 KiB, API v10, Apache-2.0, zero `models/`); reclaimed 3.3 GiB git cache.
-    - Root `arc-voice` crate (`Cargo.toml`, `GPL-3.0-or-later`, release binary `6.4 MiB`) implementing `config`, `logging`, `ipc`, `audio/{capture,vad,chimes,file_decode}`, `postprocess/dictionary`, `wayland/{clipboard,uinput}`, `asr/{mod,openvino_rt,tinyasr_backend,whisper_backend,gigaam_backend}`, `store/{mod,downloader,hf_catalog}`, and headless CLI (`src/main.rs`).
-    - Self-contained `RTLD_NOW | RTLD_GLOBAL` OpenVINO preloader works with `LD_LIBRARY_PATH` unset.
-    - Offline regressions (`cargo test`): **19/19 passed** (0 warnings in `arc-voice`).
-    - Hardware regressions (`hw_regression`, `env -u LD_LIBRARY_PATH`): **7/7 passed** (including `max_abs_diff = 0.000750` HTK log-mel, exact GigaAM-v3 match on 11.29s, 1s/5s/20s/35.9s chunked/silence, TinyASR batch/live/`tinylid`, Whisper Turbo without `LD_LIBRARY_PATH`, and **6/6 round-trips / 12 GPU switches `Whisper ↔ GigaAM` + `--precompile` with zero SIGSEGV**).
-  - **Phase 2 (GTK4 + Relm4 `libadwaita 1.5+` GUI, HUD, Tray, Shortcuts & combined regressions) is complete** (`docs/ROADMAP.md`):
-    - Added `build.rs` (dev-only rpath when `gtk4-layer-shell` lives outside `/usr/lib*`/`/lib*`), `src/history.rs`, `src/controller.rs`, `src/wayland/shortcuts.rs` (`ashpd 0.14` `GlobalShortcuts` + KDE Plasma 6 `Ctrl+Alt+S` + autostart), and `src/ui/{mod,i18n,tray,hud,dict_dialog,models_dialog,app}.rs`.
-    - Extended `src/config.rs` (`HudPosition`, `ui_language`, `autostart`, backward-compatible with Phase 1 JSON) and updated `src/main.rs` (fast pre-GTK IPC exit + `--minimized` / `--smoke-gui`).
-    - Combined offline regressions (`cargo test`): **36/36 passed** (19 Phase 1 + 8 extended Phase 1 + 9 Phase 2), zero warnings in `arc-voice`.
-    - Combined hardware & live KDE Plasma 6 Wayland regressions (`hw_regression`, `env -u LD_LIBRARY_PATH`): **11/11 passed**, confirming `layer_shell=true`, `wl-copy` returning in `0.005s`, real PipeWire microphone names, automatic CPU fallback without OpenVINO (`fallback=true:model=tinyasr:en-ru-uk:state=ready:tinyasr:en-ru-uk:CPU`), GPU GigaAM startup with isolated `--precompile`, IPC `--status`/`--quit`, 6/6 GPU switches (zero SIGSEGV), and 3-engine `Controller` E2E with dictionary.
-    - `--no-default-features` check passed (clean GNOME fallback build). Release binary: **`17 MiB` unstripped / `13 MiB` stripped**.
-    - **Owner-verified live polish (`2026-12-30`):** fixed critical `wl-copy` piped-stderr daemon hang (`Stdio::null()` + `wait()`), fixed live Wayland auto-paste (**`Ctrl+V` verified working by owner on KDE Plasma 6 Wayland** via eager `/dev/uinput` init with `80 ms` settle + `70 ms` post-`wl-copy` delay + `300 ms` restore delay), resolved real PipeWire mic names from `pactl` `properties`, added 9-position HUD placement, added GUI **Models storage folder** picker (`custom_models_dir`), hid Download buttons on installed runtime/models, added `ComboRow` hover tooltips + installed-only model dropdown + hero spinner + grey literal/regex dictionary placeholders, and immediate tray/HUD/dialog UI language switching with restart toast for the main window.
-  - **Phase 3 (live streaming during active speech, Batch-only idle GPU VRAM unload & parallel load-on-record) is complete** (`docs/ROADMAP.md`):
-    - Added shared VAD + sliding-window LocalAgreement streaming adapter (`src/asr/live_window.rs`, `SileroVad::chunk_probability`), `TinyASR` live `tinylid` auto-detect + `Event::Replace` deduplication (`src/asr/tinyasr_backend.rs`), and opt-in experimental live streaming for `GigaAM-v3 E2E` (`src/asr/gigaam_backend.rs`) and `Whisper Large-v3 Turbo` (`src/asr/whisper_backend.rs`; `Whisper Large-v3` remains Batch-only).
-    - Upgraded `src/controller.rs` with `AudioCaptureHandle` / `CaptureFactory`, dedicated `"arcvoice-live-stream"` worker (live `PartialText` + commit-chunk paste **during active speech**, smart spacing via `format_live_chunk`, single session clipboard save/restore, clean cancel), `EngineState::Standby` Batch-only idle VRAM unload (exempt in Real-Time/CPU/0), auto-reload on Batch→RealTime switch, and parallel warm-load while recording / decoding audio files.
-    - Updated `src/ui/hud.rs` (`update_partial`), `src/ui/i18n.rs` (replaced all Phase 2 placeholder strings in EN/RU + `lbl_status_standby`), `src/ui/app.rs` (`Standby` state handling + accurate mode subtitles), and `src/main.rs` (`--transcribe ... --live`).
-    - Combined offline regressions (`cargo test`): **52/52 passed** (27 Phase 1 + 9 Phase 2 + 12 Phase 3 `regression_phase3_streaming_and_vram` + 4 whole-app `integration_full_app`), zero warnings in `arc-voice`.
-    - Combined hardware & live KDE Plasma 6 Wayland regressions (`hw_regression`, `env -u LD_LIBRARY_PATH`): **17/17 passed** (all 11 Phase 1/2 + 6 Phase 3 tests incl. `hw_phase3_gpu_worker_releases_100_percent_vram`: `Whisper Turbo` `1786.8 MiB → 0.0 MiB`, `GigaAM-v3` `652.8 MiB → 0.0 MiB` after worker exit).
-    - **Owner live-test fixes (`2026-12-30`):** added isolated `--gpu-worker` subprocess (`src/asr/gpu_worker.rs`), `1.5 s` UI switch debounce + `12 s` delayed GPU unload on GPU→`TinyASR` switch, optional `keep_tinyasr_preloaded` hot-standby CPU fallback (`~75–130 MiB` peak RSS), monotonic `align_uncommitted_start` fix for `GigaAM-v3` live repetition, 100-language native-script searchable picker (`src/languages.rs`: 99 Whisper + `yue`), Settings redirect/highlight on unenabled GPU Real-Time, `"Don't show again"` dialogs for `GigaAM-v3` live and Real-Time VAD auto-stop, VAD pause in seconds (`1.0–30.0 s`, step `0.5 s`, default `6.0 s`), `docs/v4.1_features.md`, and contributor guide in `AGENTS.md`.
-  - **Phase 4 (cross-distro Podman packaging, trimmed OpenVINO runtime & acceptance tests) is complete** (`docs/ROADMAP.md`):
-    - Built in Snapper-safe `/home/fqu/.cache/arcvoice-v4-spike/dist-v4/` with strict `--memory=4500m` & `CARGO_BUILD_JOBS=2`:
-      - `brt-arcvoice_4.0.0_ubuntu24.04_amd64.deb` (`3.6 MiB`, private MIT `gtk4-layer-shell v1.0.4`)
-      - `brt-arcvoice_4.0.0_debian13_amd64.deb` (`3.6 MiB`)
-      - `brt-arcvoice-4.0.0-1.fc42.x86_64.rpm` (`3.9 MiB`)
-      - `BRT-ArcVoice-4.0.0-x86_64.AppImage` (`27 MiB`, Ubuntu 24.04 `glibc 2.39` base) + `brt-arcvoice-4.0.0-linux-x86_64.tar.gz` (`5.1 MiB`)
-      - `packaging/PKGBUILD` (Arch Linux / AUR-ready)
-      - `openvino-genai-2026.5.1.0-linux-x86_64-trimmed.tar.zst` (`34 MiB`) & `.tar.gz` (`46 MiB`, `patchelf --set-rpath '$ORIGIN'` + Intel notices) + `SHA256SUMS`
-    - Passed `packaging/audit_packages.py`, container install tests (`ubuntu:24.04`, `debian:trixie`, `fedora:42`), live host trimmed-OpenVINO tests (`whisper-turbo` & `gigaam-v3` without `LD_LIBRARY_PATH`), and live cross-distro **AppImage** `--smoke-gui` on Debian 14 KDE Plasma 6 Wayland + Intel Arc B580 (`layer_shell=true:fallback=false:model=gigaam-v3:state=ready:gigaam-v3:Intel GPU`).
+## Scope and evidence at the pause
+
+| Work | VERIFIED | IMPLEMENTED | IN PROGRESS | OPEN |
+| --- | --- | --- | --- | --- |
+| Original 21 defects | 006, 019 | 001 | 002, 011, 021 | 003–005, 007–010, 012–018, 020 |
+| Three new P1 findings | 022, 024 | — | — | 023 |
+| Four features | — | — | — | All four |
+| Total of 28 items | 4 | 1 | 3 | 20 |
+
+No P0 has passed its full user workflow. **Zero of five release gates passed.** Gate 4 has partial transport and extraction evidence. Gates 1–3 and 5 are open. Section F requires owner acceptance. Current Live behavior still lacks dedicated always-on listening. Full Whisper Large-v3 Live, GigaAM-v3 Live optimization and Parakeet TDT 0.6B v3 integration have no implementation commits. Existing experimental Turbo and GigaAM Live support predates 4.1.
+
+### Changes and design decisions
+
+- `ed85301` and `b02b487` preserve the original audit and set up local stabilization. `f018c8e` records early runtime evidence. `5fe726e` aligns the register, roadmap, agent rules, [architecture](ARCHITECTURE.md), [asset provenance](MODEL_SOURCE.md) and [license review scope](LICENSE_AUDIT.md). The previous license report is for v3. Audit the final Rust dependency graph and notices before packaging.
+- `15729e4` limits `src/asr/openvino_rt.rs` discovery to known library layouts and two wrappers. It checks ELF64 x86-64 headers, Core and GenAI libraries and C APIs, GPU plugin, IR and GGUF frontends, tokenizers and TBB. An explicitly chosen root may be a symlink. Search skips linked child directories and staging. Structural checks alone cannot prove loadability. Preloading in dependency order handles Intel binaries without RUNPATH. Explicit C API binding removes unsafe process-wide loader environment changes (AUD-022). `OnceLock` caches success or failure for one process. Use a fresh worker to change runtimes.
+- `15729e4` also adds `src/store/archive.rs`. Private sibling staging, member and payload bounds, delayed links, archive-root hard links and a final rename protect existing data (AUD-019). Re-extraction checks existing content and refuses conflicting files. Synthetic ELF fixtures in `tests/support/runtime.rs` support discovery tests only. Never load these fixtures as code.
+- `01aba59` corrects the Intel length in `src/store/mod.rs` and the caller in `src/ui/models_dialog.rs`. Removing its unconditional zero-size retry preserves cancellation and the original error. This commit is a partial AUD-002 fix.
+- `18a3b77` completes the transport change across `Cargo.toml`, `Cargo.lock` and `src/store/{http,downloader,hf_catalog}.rs`. Reqwest 0.12.28 with native rustls roots handles upper/lower-case HTTP, HTTPS, ALL and NO proxy variables. The shared policy rejects HTTPS downgrades and hides request URLs in transport errors. Run its synchronous adapter on a background thread outside a running Tokio runtime. It polls cancellation during pending network I/O. The catalog caller still has no cancellation interface.
+- `18a3b77` checks exact 206 ranges and lengths, restarts on 200, retries a rejected range once on 416 and refuses unknown sizes. The caller must check the digest. The baseline wrote through a dangling symlink or hard link into a neighboring test file (AUD-024). The revised downloader refuses both before mutation. This protects the final path component. The installer still needs to check managed parents.
+
+## First operation and unfinished work
+
+1. **Write a failing AUD-023 regression in `tests/regression_runtime.rs`.** Use `runtime::write_runtime` or the existing nested archive fixture under a temporary `XdgPaths.runtime_dir_managed`. Start with a saved `custom_runtime_dir` pointing to a missing folder. Demonstrate that a newly verified managed install must be selectable and survive restart without changing external files. Add the separate invalid explicit CLI `--runtime-dir` case, which must report an actionable error. Run `bash "$AV/check" stale-runtime-red --test regression_runtime` before changing production code.
+2. `discover_runtime` now uses `custom_dir.unwrap_or(&xdg.runtime_dir_managed)`. With no override the managed runtime resolves. With a stale saved override it disappears, a regression from `15729e4` confirmed by the before/after probe. `btn_rt_clear` currently provides a manual reset. Distinguish a stale preference, a deliberate override and the selected managed root. Make recovery visible and support explicit reset or use of the verified install. Check `btn_rt_download` and `btn_rt_clear` in `src/ui/models_dialog.rs`, `resolve_startup_plan` and `RefreshModels` in `src/controller.rs`, and `src/main.rs` for CLI parity. Avoid silent substitution.
+3. **Complete AUD-002 in the store.** The GUI still uses only Intel and `xdg.runtime_dir_managed`. It calls `extract_archive_safe` with a dummy cancellation flag and no layout validation. Use a per-install lock, the chosen storage root, pinned compact Zstandard metadata and a documented Intel fallback for availability failures only. Never retry cancellation, insufficient space, digest or layout failure as another source. Reserve compressed and staged space. Keep resumable partials separate. A corrupt file of the right size is currently reused on every attempt. Recover only owned transfer data after a failed digest check.
+4. Pass the real cancellation flag and a layout validator to `extract_staged`. Its format selection needs a recognized archive suffix. Validate a single extracted root before publication, preserve previous installations, report progress through verified completion, then refresh the registry. Test interruption, cancel during extraction, incorrect hash, low space, malformed HTTP, offline recovery, manager close/reopen and restart. Repeat both real archives and the clean GUI path for AUD-001.
+5. Next address AUD-003–005 and the dependent AUD-007/009/016 work. Move transfer lifetime outside the dialog, make TinyASR installs transactional and reconcile inventory, engine state and UI on install, import or reset. Prove `NoModel → LoadingModel → Ready` with accurate Active indicators and cleared banners. Keep the recommended pack visible before catalog completion. Then follow the roadmap for the remaining defects and independent recheck.
+
+## Local environment
+
+The host runs Debian Forky/sid on x86-64 with KDE Plasma 6 Wayland, an Intel Arc B580 visible to OpenCL, 12 logical CPUs and 15 GiB RAM. Rust and Cargo are 1.99.1. The installed `/usr/bin/arc-voice` belongs to `brt-arcvoice 4.0.0-1` and was left in place. The checkout has a separate debug binary at `$CARGO_TARGET_DIR/debug/arc-voice`.
+
+The Bash environment file above and diagnostic helpers are local to this host, outside Git. Keep them and the logs for the next session.
+
+- `AV=/home/fqu/.cache/arcvoice-41` holds helpers, logs, locally extracted tools and `target`. `V4=/home/fqu/.cache/arcvoice-v4-spike` holds prior fixtures and build caches. The environment reuses `CARGO_HOME=$V4/cargo-home`, sets `CARGO_TARGET_DIR=$AV/target`, three jobs and zero dev/test debug info. Keep `PKG_CONFIG_PATH=$V4/layer-shell-sysroot/usr/lib/x86_64-linux-gnu/pkgconfig` for the local layer-shell development files.
+- `M=/home/fqu/AI-Models/arcvoice-v4.1-dev` holds the pinned catalog, `xdg/{config,data}`, `run` and `tmp`. The helper directs XDG config, data, runtime, TMPDIR and HF_HOME there, uses `$AV/cache` for XDG cache and unsets `ARCVOICE_*`, `LD_LIBRARY_PATH`, the display variables and the session bus address. Create a fresh empty profile for each clean-start test. These variables alone do not isolate desktop input or portals. Use a private compositor and bus, simulated input and fixture audio. Avoid running the full ignored hardware suite on the host. `tests/hw_regression.rs` includes host paths and desktop interaction. Even `--smoke-gui` can create a portal session.
+- Existing models under `/home/fqu/AI-Models/speech` (`$SPEECH`) include `tinyasr`, `whisper-large-v3-turbo-fp16-ov` and `gigaam-v3-e2e-rnnt-ov`. Full Large-v3 and Parakeet were absent at intake. No new weights were downloaded. `$M/catalog-pinned.json` records TinyASR revision `0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239`. The application still queries `main`.
+- Reuse `$V4/audio/{ru_sample.wav,en_sample.wav}` and `$V4/gigaam-export/{ru_feats.npy,rust_tokens.txt}` read-only. The Intel runtime is `$V4/openvino/openvino_genai_ubuntu24_2026.5.1.0_x86_64` with a sibling `.tar.gz`. The compact archives are under `$V4/dist-v4/`. Local SHA-256 values and payload sizes are in [MODEL_SOURCE.md](MODEL_SOURCE.md). HTTP lengths matched the Intel archive (142,799,953 bytes) and compact Zstandard archive (35,013,106 bytes).
+
+## Checks completed before the pause
+
+The owner stopped work after the checkpoint runs. The following commands are for the next agent. Use fresh log names to preserve the original evidence.
+
+```bash
+source /home/fqu/.cache/arcvoice-41/env
+bash "$AV/check" resume-offline
+bash "$AV/check-runtime"
+python3 "$AV/check-proxy.py"
+python3 "$AV/compare.py"
+"$CARGO_TARGET_DIR/debug/arc-voice" --search-tinyasr fr
+```
+
+- `$AV/check` runs `cargo test --locked --offline`. Results progressed from 52 to 57 to 62 passes. `$AV/logs/{checkpoint-suite,handoff-final}.log` both show 62 passed, 0 failed and 18 ignored. One vendored warning remains for `LangInfo.code0` in `third_party/tinyasr/src/model.rs`. The 17 historical hardware tests were not run on this branch. Earlier failing reproductions are in `rt-red.log`, `rt-env-red.log` and `net-red.log`.
+- `check-runtime` runs the new opt-in test separately for each archive with `TEST_OV_ARCHIVE` and the latest compiled runtime test binary. Both archives passed extraction, nested discovery, loading and GPU enumeration without changing loader variables. `checkpoint-runtime.log` records 1.35 s and 7.02 s for entire tests. No ASR latency or quality was measured.
+- `cli-proxy.log` records 38 live catalog packs, failure with unreachable upper/lower-case HTTPS and ALL proxies and success with bypass. `loopback-policy.log` and `handoff-proxy.log` record HTTP proxy, rejected untrusted TLS and successful CONNECT with a child-only test CA. No system CA changes. `upstream.log` contains asset measurements.
+- `compare.py` replays the fixed `compare-b3b43d3` and `compare-18a3b77` binaries built from `compare.rs`. `checkpoint-comparison.log` and `handoff-comparison.log` reproduce AUD-023 and demonstrate AUD-024 protection using disposable fixtures. These binaries do not follow later source changes. `check-ledger.py` verified the original audit prefix, item counts and evidence at this checkpoint.
+- The eight entries in the old `$V4/dist-v4/SHA256SUMS.txt` passed checksum verification. They belong to 4.0.0. **No 4.1 packages were built or accepted.** `packaging/build_all.sh` still selects 4.0.0 and the old output path. Update versions and select a separate `ARCVOICE_DIST_DIR` before any future local Podman build. Preserve the existing assets. Run `packaging/audit_packages.py` and installation, upgrade, removal and functional tests against actual new packages in isolation.
+
+## Remaining acceptance
+
+The next agent owns all further verification, including documentation changes in this final commit. Follow [the roadmap](ROADMAP.md) and Sections F–H of the register. Demonstrate clean GUI setup and real fixture transcripts for CPU and Intel GPU, restart, unload and reload, v3/v4.0 migration, interrupted downloads and worker recovery. Complete the independent recheck. The owner permits feature development after blockers are resolved and automated baseline workflows pass. Repeat baseline, long-session, performance, localization, GUI and package checks after feature work. Both READMEs and release metadata remain at 4.0. Prepare bilingual release notes only for demonstrated behavior. Manual owner acceptance remains mandatory.
+
+## Authority and boundaries
+
+- The next agent may make proportionate small and medium improvements beyond the audit for reliability, usability, performance, safety, diagnostics and testability. Record the practical reason, benefit and evidence. Avoid speculative rewrites, excessive dependencies and unrelated scope. Preserve Rust, GTK4, Relm4, libadwaita, OpenVINO and Wayland. Keep project artifacts in English, localize the UI in English and Russian and communicate with the owner in Russian.
+- Stay in the same branch and checkout. Keep small local commits and update the register, roadmap and handoff. No new worktree, push, main merge, protection change, history rewrite, publication or modification of old releases. Leave `legacy/` and other projects untouched.
+- Keep all new models, weights, packs, ASR files, partial transfers, diagnostic OpenVINO downloads and model-bearing profiles under `$M`. Preserve owner data and reuse existing models read-only. Limit writes, duplicated downloads and shader caches. Keep heavy build output outside the checkout. Never put host paths in shipped code or general tests. Build final packages locally with Podman, never GitHub Actions. Keep weights and runtime libraries out of application packages.
+- No physical microphone capture, host package replacement, user data changes or system, desktop, network, VPN, DNS, firewall, udev or group changes without separate permission. Restrict fault injection to owned test processes and disposable data. No stable designation before owner approval. Publication requires separate explicit authorization.
