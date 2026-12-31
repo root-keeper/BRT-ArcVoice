@@ -1,8 +1,8 @@
 # BRT™ ArcVoice 4.1.0 development handoff
 
-**2026-12-31 · Development resumed · Stage 2 IN PROGRESS · Release NO-GO**
+**2026-12-31 · Development resumed · Stage 3 IN PROGRESS · Release NO-GO**
 
-Continue in the existing checkout on `release/v4.1.0`. `dae9254` spin4/5.log counted 10 → 1 config publications and verified a pending save on quit. The TinyASR C API metadata build and the default warning check passed (f695d37). A failed parallel cache test exposed AUD-026. Fixed it and repeated the library suite 20 times. Offline suite `settings-suite2.log` passed 115 tests with 25 ignored. **Next step** — Pin a reproducible Arch source archive, refresh setup and architecture documentation and proceed to the independent baseline recheck. No 4.1 package or release gate accepted. See Section H for current item statuses. The original transfer notes below record the starting environment and historical evidence.
+Continue in the existing checkout on `release/v4.1.0`. `93c3826` The Arch recipe now pins reviewed 4.1.0 sources. Six packaging tests passed, including tamper cases. All three cached Podman builders ran offline with 4,718,592,000 byte limits. The updated audit inspected each historical package format including RPM. No final 4.1.0 binary was built. Offline suite `version-suite.log` passed 115 tests with 25 ignored. **Next step** — Recheck migration, network and desktop workflows. Test user clipboard changes during Live and failures when output integration is unavailable. Repeat the clean CPU and GPU workflows before feature work. No 4.1 package or release gate accepted. See Section H for current item statuses. The original transfer notes below record the starting environment and historical evidence.
 
 ## Resume in this checkout
 
@@ -58,8 +58,8 @@ The host runs Debian Forky/sid on x86-64 with KDE Plasma 6 Wayland, an Intel Arc
 The Bash environment file above and diagnostic helpers are local to this host, outside Git. Keep them and the logs for the next session.
 
 - `AV=/home/fqu/.cache/arcvoice-41` holds helpers, logs, locally extracted tools and `target`. `V4=/home/fqu/.cache/arcvoice-v4-spike` holds prior fixtures and build caches. The environment reuses `CARGO_HOME=$V4/cargo-home`, sets `CARGO_TARGET_DIR=$AV/target`, three jobs and zero dev/test debug info. Keep `PKG_CONFIG_PATH=$V4/layer-shell-sysroot/usr/lib/x86_64-linux-gnu/pkgconfig` for the local layer-shell development files.
-- `M=/home/fqu/AI-Models/arcvoice-v4.1-dev` holds the pinned catalog, `xdg/{config,data}`, `run` and `tmp`. The helper directs XDG config, data, runtime, TMPDIR and HF_HOME there, uses `$AV/cache` for XDG cache and unsets `ARCVOICE_*`, `LD_LIBRARY_PATH`, the display variables and the session bus address. Create a fresh empty profile for each clean-start test. These variables alone do not isolate desktop input or portals. Use a private compositor and bus, simulated input and fixture audio. Avoid running the full ignored hardware suite on the host. `tests/hw_regression.rs` includes host paths and desktop interaction. Even `--smoke-gui` can create a portal session.
-- Existing models under `/home/fqu/AI-Models/speech` (`$SPEECH`) include `tinyasr`, `whisper-large-v3-turbo-fp16-ov` and `gigaam-v3-e2e-rnnt-ov`. Full Large-v3 and Parakeet were absent at intake. No new weights were downloaded. `$M/catalog-pinned.json` records TinyASR revision `0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239`. The resumed application pins that revision.
+- `M=/home/fqu/AI-Models/arcvoice-v4.1-dev` holds the pinned catalog, `xdg/{config,data}`, `run` and `tmp`. The helper directs XDG config, data, runtime, TMPDIR and HF_HOME there, uses `$AV/cache` for XDG cache and unsets `ARCVOICE_*`, `LD_LIBRARY_PATH`, the display variables and the session bus address. Create a fresh empty profile for each clean-start test. These variables alone do not isolate desktop input or portals. Use a private compositor and bus, simulated input and fixture audio. Avoid running the full ignored hardware suite on the host. `tests/hw_regression.rs` includes host paths and desktop interaction. The 4.1 smoke launcher disables portals, discovery and the real output sink. Keep GUI tests isolated regardless.
+- Existing models under `/home/fqu/AI-Models/speech` (`$SPEECH`) include `tinyasr`, `whisper-large-v3-turbo-fp16-ov` and `gigaam-v3-e2e-rnnt-ov`. Full Large-v3 and Parakeet were absent at intake. At this checkpoint the resumed GUI has installed Large-v3 under `$M/gui/large/data/arcvoice/models/whisper-v3-220761e60602a5ca694c409d5f424563b75d6820`. Reuse this exact model. `$M/catalog-pinned.json` records TinyASR revision `0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239`. The resumed application pins that revision.
 - Reuse `$V4/audio/{ru_sample.wav,en_sample.wav}` and `$V4/gigaam-export/{ru_feats.npy,rust_tokens.txt}` read-only. The Intel runtime is `$V4/openvino/openvino_genai_ubuntu24_2026.5.1.0_x86_64` with a sibling `.tar.gz`. The compact archives are under `$V4/dist-v4/`. Local SHA-256 values and payload sizes are in [MODEL_SOURCE.md](MODEL_SOURCE.md). HTTP lengths matched the Intel archive (142,799,953 bytes) and compact Zstandard archive (35,013,106 bytes).
 
 ## Checks completed before the pause
@@ -79,7 +79,7 @@ python3 "$AV/compare.py"
 - `check-runtime` runs the new opt-in test separately for each archive with `TEST_OV_ARCHIVE` and the latest compiled runtime test binary. Both archives passed extraction, nested discovery, loading and GPU enumeration without changing loader variables. `checkpoint-runtime.log` records 1.35 s and 7.02 s for entire tests. No ASR latency or quality was measured.
 - `cli-proxy.log` records 38 live catalog packs, failure with unreachable upper/lower-case HTTPS and ALL proxies and success with bypass. `loopback-policy.log` and `handoff-proxy.log` record HTTP proxy, rejected untrusted TLS and successful CONNECT with a child-only test CA. No system CA changes. `upstream.log` contains asset measurements.
 - `compare.py` replays the fixed `compare-b3b43d3` and `compare-18a3b77` binaries built from `compare.rs`. `checkpoint-comparison.log` and `handoff-comparison.log` reproduce AUD-023 and demonstrate AUD-024 protection using disposable fixtures. These binaries do not follow later source changes. `check-ledger.py` verified the original audit prefix, item counts and evidence at this checkpoint.
-- The eight entries in the old `$V4/dist-v4/SHA256SUMS.txt` passed checksum verification. They belong to 4.0.0. **No 4.1 packages were built or accepted.** `packaging/build_all.sh` still selects 4.0.0 and the old output path. Update versions and select a separate `ARCVOICE_DIST_DIR` before any future local Podman build. Preserve the existing assets. Run `packaging/audit_packages.py` and installation, upgrade, removal and functional tests against actual new packages in isolation.
+- The eight entries in the old `$V4/dist-v4/SHA256SUMS.txt` passed checksum verification. They belong to 4.0.0. **No 4.1 packages were built or accepted.** The 4.1 build now requires a separate empty output directory. Preserve the existing assets. Run `packaging/audit_packages.py` and installation, upgrade, removal and functional tests against actual new packages in isolation.
 
 ## Remaining acceptance
 
@@ -111,3 +111,22 @@ Use `bash "$AV/check-cold" NEW_LOG_NAME` for the isolated fresh-driver GigaAM re
 Use the private Sway launcher for `langcheck.py empty` or `tray-test.py` on new empty profiles, and `tray-test.py idle` on the existing gpu2 profile. `watcher.py` serves only the private D-Bus. The virtual pointer test helper `$AV/gui/click` is restricted to that nested session and uses the [wlroots virtual pointer protocol](https://github.com/swaywm/wlr-protocols/blob/master/unstable/wlr-virtual-pointer-unstable-v1.xml). The fixture uses 1400 × 960. The `xe-usage` helper reads the kernel's device-wide memory estimate through the render node. Keep device usage distinct from per-process resident bytes.
 
 Use the isolated GUI launcher with `dictionary.py` or `dict-fail.py` on new empty profiles. For the natural GigaAM idle test use `natural.py` on a new profile. It reads the private gpu2 config and sets one minute only in the new profile. In idle1.log the parent held 0 KiB resident GPU memory, the original and new child each held 726452 KiB, and device-wide estimates before, during first use, after idle and after exit were 2134188, 2926112, 2195724 and 2153996 KiB respectively.
+
+
+## Current packaging inputs
+
+Local Podman preflight passed in `podman-check1.log` using the previous builder images and toolchains. The host lacks rpm. Add `$AV/probe/packaging/local/usr/bin` to PATH for the locally unpacked bsdtar. Use the existing cargo registry, targets, AppImage stub and the read-only, SHA-256 checked compact runtime pair. The source pin covers tracked build inputs, tests and packaging files except PKGBUILD itself. Refresh after source changes at the packaging checkpoint. No host package installation is needed.
+
+```bash
+source /home/fqu/.cache/arcvoice-41/env
+export PATH="$AV/probe/packaging/local/usr/bin:$PATH"
+export ARCVOICE_CACHE_BASE="$V4" ARCVOICE_RUNTIME_ASSETS="$V4/dist-v4"
+export ARCVOICE_REUSE_BUILDERS=1 ARCVOICE_OFFLINE=true
+export ARCVOICE_DIST_DIR="$M/releases/4.1.0-$(git rev-parse --short HEAD)"
+python3 -m unittest discover -s packaging
+python3 packaging/source_archive.py --pin
+python3 packaging/source_archive.py
+bash packaging/build_all.sh
+```
+
+Record the updated PKGBUILD in a local commit. The installer continues to use the verified published v4.0.0 runtime asset and its upstream Intel fallback. Every 4.1 application package is built in Podman. Release files include a separate source archive alongside PKGBUILD. Keep builds local.

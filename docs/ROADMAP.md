@@ -1,8 +1,8 @@
 # BRT™ ArcVoice 4.1.0 roadmap
 
-**Development resumed · 2026-12-31 · Stage 2 IN PROGRESS · Release blocked**
+**Development resumed · 2026-12-31 · Stage 3 IN PROGRESS · Release blocked**
 
-`dae9254` spin4/5.log counted 10 → 1 config publications and verified a pending save on quit. The TinyASR C API metadata build and the default warning check passed (f695d37). A failed parallel cache test exposed AUD-026. Fixed it and repeated the library suite 20 times. Offline suite `settings-suite2.log` passed 115 tests with 25 ignored. Next step — Pin a reproducible Arch source archive, refresh setup and architecture documentation and proceed to the independent baseline recheck.
+`93c3826` The Arch recipe now pins reviewed 4.1.0 sources. Six packaging tests passed, including tamper cases. All three cached Podman builders ran offline with 4,718,592,000 byte limits. The updated audit inspected each historical package format including RPM. No final 4.1.0 binary was built. Offline suite `version-suite.log` passed 115 tests with 25 ignored. Next step — Recheck migration, network and desktop workflows. Test user clipboard changes during Live and failures when output integration is unavailable. Repeat the clean CPU and GPU workflows before feature work.
 
 [Resume instructions](HANDOFF.md) · [Current defect and feature register](v4.1_features.md#section-h--410-execution-record) · [Original release gates](v4.1_features.md#section-g-sequential-v410-stabilization-plan--mandatory-release-gates)
 
@@ -17,7 +17,7 @@ Work continues in the existing `release/v4.1.0` checkout. Stage 1 passed its dev
 - [x] Resolve first-run activation and onboarding in AUD-003–005 together with the necessary store and state work from AUD-007/009/016. Demonstrate immediate CPU and GPU activation after download or import, accurate badges, cleared banners, automatic catalog and offline retry.
 - [x] Pass separate clean-XDG CPU and Intel GPU workflows on private Sway using loopback HTTPS fixtures. Require meaningful text from fixtures, a restart and a second successful inference.
 
-## 2. Stabilize existing behavior — IN PROGRESS
+## 2. Stabilize existing behavior — VERIFIED ON DEVELOPMENT BUILD
 
 The transport and archive work above also resolves AUD-006/019 and new AUD-022/024 at their tested boundaries.
 
@@ -25,10 +25,10 @@ The transport and archive work above also resolves AUD-006/019 and new AUD-022/0
 - [x] Finish model repair and safe deletion. Exercise configured CLI transcription for every existing engine.
 - [x] Unify CLI/GUI resolution and recover after GPU worker termination.
 - [x] Finish privacy-safe diagnostics, address cold GigaAM stalls and silence handling, bound live memory and shader cache usage.
-- [ ] Complete UI state and locale synchronization, literal replacements, asynchronous KDE integration, smoke isolation, IPC and file hardening, write reduction and documentation alignment.
-- [ ] Exercise each issue at the relevant integration boundary and retain regressions. Use Section H for item-level evidence.
+- [x] Complete UI state and locale synchronization, literal replacements, asynchronous KDE integration, smoke isolation, IPC and file hardening, write reduction and documentation alignment.
+- [x] Exercise each issue at the relevant integration boundary and retain regressions. Use Section H for item-level evidence.
 
-## 3. Independent recheck — OPEN
+## 3. Independent recheck — IN PROGRESS
 
 - [ ] Verify first run, upgrades, import/reset, concurrency, restart and interruption safety. Inject network, disk, worker and resource failures only into owned test fixtures.
 - [ ] Review privacy, accessibility, localization, hotplug behavior, clipboard preservation, UI responsiveness and resource release. Register additional findings with priority, impact, fix and test evidence.
