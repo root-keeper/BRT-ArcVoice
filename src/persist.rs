@@ -8,9 +8,40 @@ use std::io::{ErrorKind, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
+const MAX_SETTINGS_BYTES: u64 = 8 * 1024 * 1024;
+
+/// Allow a read-only link to a settings file, but never block on a FIFO,
+/// read a device or allocate an unbounded string at startup.
+pub(crate) fn read_settings(path: &Path) -> std::io::Result<String> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() || meta.len() > MAX_SETTINGS_BYTES {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    let mut raw = String::new();
+    file.take(MAX_SETTINGS_BYTES + 1).read_to_string(&mut raw)?;
+    if raw.len() as u64 > MAX_SETTINGS_BYTES {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    Ok(raw)
+}
+
 pub(crate) fn json(path: &Path, value: &impl serde::Serialize) -> Result<()> {
     let mut bytes = serde_json::to_vec_pretty(value)?;
     bytes.push(b'\n');
+    ensure!(
+        bytes.len() as u64 <= MAX_SETTINGS_BYTES,
+        "settings too large"
+    );
+    if let Ok(meta) = path.symlink_metadata() {
+        ensure!(
+            meta.len() <= MAX_SETTINGS_BYTES,
+            "existing settings too large"
+        );
+    }
     write(path, &bytes)
 }
 

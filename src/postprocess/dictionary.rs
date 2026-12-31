@@ -6,7 +6,6 @@
 use anyhow::{Context, Result};
 use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
-use std::fs;
 use std::path::Path;
 
 /// A single replacement rule stored in `dictionary.json`.
@@ -131,7 +130,7 @@ pub struct Dictionary {
 
 impl Dictionary {
     pub fn load_from_file(path: &Path) -> Self {
-        let raw = match fs::read_to_string(path) {
+        let raw = match crate::persist::read_settings(path) {
             Ok(text) => text,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Self::default(),
             Err(err) => {

@@ -177,3 +177,58 @@ fn competing_saves_are_atomic_and_unchanged_json_keeps_its_inode() {
     });
     assert_eq!(fs::read_dir(target.parent().unwrap()).unwrap().count(), 1);
 }
+
+#[test]
+fn one_incompatible_setting_preserves_model_storage_and_safe_output() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("config_v4.json");
+    fs::write(
+        &path,
+        r#"{
+        "active_model": "tinyasr:en-ru-uk",
+        "custom_models_dir": "/external/Model Store",
+        "custom_model_paths": {"tinyasr:en-ru-uk": "/import", "stale": 42},
+        "language": "ru", "trailing_space": true, "idle_unload_minutes": "unknown",
+        "hud_position": "removed", "paste_mode": "unsupported",
+        "transcription_mode": "real_time"
+    }"#,
+    )
+    .unwrap();
+    let cfg = AppConfig::load_from_file(&path);
+    assert_eq!(
+        cfg.custom_models_dir,
+        Some(PathBuf::from("/external/Model Store"))
+    );
+    assert_eq!(
+        cfg.custom_model_paths["tinyasr:en-ru-uk"],
+        PathBuf::from("/import")
+    );
+    assert_eq!(cfg.custom_model_paths.len(), 1);
+    assert_eq!(cfg.transcription_mode, TranscriptionMode::RealTime);
+    assert_eq!(cfg.paste_mode, PasteMode::CopyOnly);
+    assert_eq!(cfg.language, LanguageChoice::Russian);
+    assert!(cfg.trailing_space);
+    assert_eq!(
+        cfg.idle_unload_minutes,
+        AppConfig::default().idle_unload_minutes
+    );
+    fs::write(&path, r#"{"language":"en","active_model":"whisper-v3"}"#).unwrap();
+    assert_eq!(
+        AppConfig::load_from_file(&path).language,
+        LanguageChoice::English
+    );
+    assert_eq!(AppConfig::load_from_file(&path).active_model, "whisper-v3");
+}
+
+#[test]
+fn oversized_settings_are_neither_loaded_nor_overwritten() {
+    use arc_voice::postprocess::dictionary::Dictionary;
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let bytes = 9 * 1024 * 1024;
+    fs::File::create(&path).unwrap().set_len(bytes).unwrap();
+    assert_eq!(AppConfig::load_from_file(&path), AppConfig::default());
+    assert!(Dictionary::default().save_to_file(&path).is_err());
+    assert!(AppConfig::default().save_to_file(&path).is_err());
+    assert_eq!(path.metadata().unwrap().len(), bytes);
+}

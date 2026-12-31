@@ -7,7 +7,6 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::env;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Application directories honoring XDG Base Directory specification and
@@ -124,7 +123,9 @@ pub enum PasteMode {
 pub enum LanguageChoice {
     #[default]
     Auto,
+    #[serde(alias = "ru")]
     Russian,
+    #[serde(alias = "en")]
     English,
     Code(String),
 }
@@ -268,7 +269,7 @@ impl Default for AppConfig {
 impl AppConfig {
     /// Load configuration from `path`, falling back gracefully to defaults if missing or invalid.
     pub fn load_from_file(path: &Path) -> Self {
-        let raw = match fs::read_to_string(path) {
+        let raw = match crate::persist::read_settings(path) {
             Ok(text) => text,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Self::default(),
             Err(err) => {
@@ -280,10 +281,37 @@ impl AppConfig {
         match serde_json::from_str::<Self>(&raw) {
             Ok(cfg) => cfg,
             Err(err) => {
-                log::warn!("Invalid config at line {}, column {}, using defaults", err.line(), err.column());
-                Self::default()
+                log::warn!("Invalid config at line {}, column {}, recovering valid fields", err.line(), err.column());
+                Self::recover_fields(&raw).unwrap_or_default()
             }
         }
+    }
+
+    /// One incompatible value in an otherwise valid object should not reset
+    /// storage, microphone, output or locale preferences. Keep keys out of logs.
+    fn recover_fields(raw: &str) -> Option<Self> {
+        use serde_json::Value;
+        let Value::Object(mut fields) = serde_json::from_str(raw).ok()? else {
+            return None;
+        };
+        if let Some(Value::Object(paths)) = fields.get_mut("custom_model_paths") {
+            paths.retain(|_, value| value.is_string());
+        }
+        let mut valid = serde_json::Map::new();
+        for (key, value) in fields {
+            // Validate each field with the regular schema so new settings need
+            // no second list of defaults or manual per-type conversions.
+            let single = Value::Object([(key.clone(), value)].into_iter().collect());
+            if Self::deserialize(&single).is_ok() {
+                if let Value::Object(pair) = single {
+                    valid.extend(pair);
+                }
+            } else if key == "paste_mode" {
+                // Unexpected paste settings must not enable keystroke injection.
+                valid.insert(key, Value::String("copy_only".into()));
+            }
+        }
+        serde_json::from_value(Value::Object(valid)).ok()
     }
 
     /// Persist configuration atomically via temporary file + rename.
