@@ -2,7 +2,7 @@
 
 **Development resumed · 2026-12-31 · Stage 2 IN PROGRESS · Release blocked**
 
-`d83483f` The English to Russian to English GUI round trip included headers, tabs, no-model banner and localized cross-language search. A private StatusNotifierWatcher verified the real tray menu, chime switch and GigaAM active, standby and reloaded states. Offline suite `locale-suite.log` passed 106 tests with 25 ignored. Next step — Reproduce dollar capture expansion in literal replacements and verify the GTK dictionary preview.
+`142daed` Literal dollar substitutions and regex captures passed in the GUI. A failed write now keeps the draft for retry without applying it. idle1.log also verified natural GPU standby after 60.95 s, a new worker and a second real transcript. Offline suite `dictionary-suite.log` passed 108 tests with 25 ignored. Next step — Harden private settings writes and desktop entry creation, then test asynchronous KDE registration in private Sway with controlled helper processes.
 
 [Resume instructions](HANDOFF.md) · [Current defect and feature register](v4.1_features.md#section-h--410-execution-record) · [Original release gates](v4.1_features.md#section-g-sequential-v410-stabilization-plan--mandatory-release-gates)
 
