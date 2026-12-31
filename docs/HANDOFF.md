@@ -2,7 +2,7 @@
 
 **2026-12-31 · Development resumed · Stage 2 IN PROGRESS · Release NO-GO**
 
-Continue in the existing checkout on `release/v4.1.0`. `b16b3d0` Models shows cache usage and skips active workers. Both Whisper variants passed compact cache migration and real reload. In private Sway a new profile imported full Large-v3 from its existing AI-Models folder and transcribed twice across restart. Offline suite `gpu-cache-suite.log` passed 97 tests with 23 ignored. **Next step** — Reproduce retained Live audio, queue growth and unexpected capture exit. Bound Live capture and test long sessions. No 4.1 package or release gate accepted. See Section H for current item statuses. The original transfer notes below record the starting environment and historical evidence.
+Continue in the existing checkout on `release/v4.1.0`. `34fda19` Bounded Live PCM, history and native TinyASR retention. Accelerated 90-minute capture peaked 4 KiB above the first minute. The real TinyASR silence test improved from 18732 to 128 KiB growth and preserved speech after the pause. Offline suite `capture-suite.log` passed 104 tests with 25 ignored. **Next step** — Reproduce stale locale and language search, verify VAD changes and exercise a real model switch. No 4.1 package or release gate accepted. See Section H for current item statuses. The original transfer notes below record the starting environment and historical evidence.
 
 ## Resume in this checkout
 

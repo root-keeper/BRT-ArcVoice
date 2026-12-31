@@ -2,7 +2,7 @@
 
 **Development resumed · 2026-12-31 · Stage 2 IN PROGRESS · Release blocked**
 
-`b16b3d0` Models shows cache usage and skips active workers. Both Whisper variants passed compact cache migration and real reload. In private Sway a new profile imported full Large-v3 from its existing AI-Models folder and transcribed twice across restart. Offline suite `gpu-cache-suite.log` passed 97 tests with 23 ignored. Next step — Reproduce retained Live audio, queue growth and unexpected capture exit. Bound Live capture and test long sessions.
+`34fda19` Bounded Live PCM, history and native TinyASR retention. Accelerated 90-minute capture peaked 4 KiB above the first minute. The real TinyASR silence test improved from 18732 to 128 KiB growth and preserved speech after the pause. Offline suite `capture-suite.log` passed 104 tests with 25 ignored. Next step — Reproduce stale locale and language search, verify VAD changes and exercise a real model switch.
 
 [Resume instructions](HANDOFF.md) · [Current defect and feature register](v4.1_features.md#section-h--410-execution-record) · [Original release gates](v4.1_features.md#section-g-sequential-v410-stabilization-plan--mandatory-release-gates)
 
@@ -24,7 +24,7 @@ The transport and archive work above also resolves AUD-006/019 and new AUD-022/0
 - [x] Finish app-owned transfers and transactional TinyASR.
 - [x] Finish model repair and safe deletion. Exercise configured CLI transcription for every existing engine.
 - [x] Unify CLI/GUI resolution and recover after GPU worker termination.
-- [ ] Finish privacy-safe diagnostics, address cold GigaAM stalls and silence handling, bound live memory and shader cache usage.
+- [x] Finish privacy-safe diagnostics, address cold GigaAM stalls and silence handling, bound live memory and shader cache usage.
 - [ ] Complete UI state and locale synchronization, literal replacements, asynchronous KDE integration, smoke isolation, IPC and file hardening, write reduction and documentation alignment.
 - [ ] Exercise each issue at the relevant integration boundary and retain regressions. Use Section H for item-level evidence.
 
