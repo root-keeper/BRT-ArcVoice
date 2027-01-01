@@ -1,8 +1,8 @@
 # BRT™ ArcVoice 4.1.0 development handoff
 
-**2026-12-31 · Development resumed · Stage 3 IN PROGRESS · Release NO-GO**
+**2027-01-01 · Stage 4 IN PROGRESS · Release NO-GO**
 
-Continue in the existing checkout on `release/v4.1.0`. `30b1220` The isolated Wayland test preserved exact UTF-8 and a later user selection. clive2.log kept a 161-character TinyASR transcript without uinput and showed history plus a localized warning after a failed copy. Offline suite `clipboard-suite.log` passed 119 tests with 26 ignored. **Next step** — Fix AUD-028, then recheck interrupted imports and the fresh GUI baseline. No 4.1 package or release gate accepted. See Section H for current item statuses. The original transfer notes below record the starting environment and historical evidence.
+The independent baseline passed on the development build at `3977eed`. The offline suite passed 125 tests. Private Sway profiles verified CPU and GPU setup, restart, all four engine variants, migration, cancellation and recovery. See [the baseline evidence](v4.1_features.md#independent-baseline-recheck--2027-01-01). Continue with optional continuous listening, then full Large-v3 Live and GigaAM tuning. Packaged gates and manual acceptance remain open.
 
 ## Resume in this checkout
 
@@ -22,6 +22,10 @@ source /home/fqu/.cache/arcvoice-41/env
 - Remote `https://github.com/root-keeper/BRT-ArcVoice.git` matched the local base at intake. Remote HEAD, `main` and `v4.0.0` resolved to `b3b43d3`. This checkout uses SHA-256 Git object IDs. At the original pause the last code commit was `18a3b77`. The register and roadmap commit is `5fe726e`. The handoff commit is its immediate child, `docs: checkpoint the local 4.1 development handoff`. Recover the exact checkpoint ID even after later commits with `git log -1 --format='%H %s' --fixed-strings --grep='docs: checkpoint the local 4.1 development handoff'`.
 - The original transfer included all pending source and test changes. No patch, stash, rebase or other checkout is needed. Leave any later changes intact. All build, download and test jobs for this checkpoint finished. No automatic task was scheduled.
 - Read [AGENTS.md](../AGENTS.md), then [Section H of the register](v4.1_features.md#section-h--410-execution-record) for status by item, evidence and acceptance, and [the roadmap](ROADMAP.md) for the eight stages. The original backlog and complete audit through Section G are preserved byte for byte as a prefix from `ed85301`, including the owner's previously uncommitted changes. Consult Section B for the existing reproductions. Historical 4.0 measurements and build notes remain in `git show b3b43d3:docs/HANDOFF.md` and [v4 features](v4_features.md).
+
+### Repeating the independent baseline
+
+Use the same private GUI helper with new short profiles for `clip-recover.py`, `migration-stage.py`, `cpu.py install`, `gpu.py install import`, `recovery.py`, `whisper.py whisper-turbo init import` and `whisper.py whisper-v3 init import`. The j1 profiles and logs are retained. The worker test and `kill-idle.py` require a profile that already completed the GigaAM setup. Keep the diagnostic profile cache separate when measuring log content. Run `bash "$AV/check-install"` for both real runtime archives. The historical `check-ledger.py` counts apply only to the initial 24-item checkpoint.
 
 ## Historical scope and evidence at the first pause
 

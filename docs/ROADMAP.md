@@ -1,8 +1,8 @@
 # BRT™ ArcVoice 4.1.0 roadmap
 
-**Development resumed · 2026-12-31 · Stage 3 IN PROGRESS · Release blocked**
+**2027-01-01 · Stage 4 IN PROGRESS · Release blocked**
 
-`30b1220` The isolated Wayland test preserved exact UTF-8 and a later user selection. clive2.log kept a 161-character TinyASR transcript without uinput and showed history plus a localized warning after a failed copy. Offline suite `clipboard-suite.log` passed 119 tests with 26 ignored. Next step — Fix AUD-028, then recheck interrupted imports and the fresh GUI baseline.
+The independent baseline passed on the development build at `3977eed`. The offline suite passed 125 tests. Private Sway profiles verified CPU and GPU setup, restart, all four engine variants, migration, cancellation and recovery. See [the baseline evidence](v4.1_features.md#independent-baseline-recheck--2027-01-01). Continue with optional continuous listening, then full Large-v3 Live and GigaAM tuning. Packaged gates and manual acceptance remain open.
 
 [Resume instructions](HANDOFF.md) · [Current defect and feature register](v4.1_features.md#section-h--410-execution-record) · [Original release gates](v4.1_features.md#section-g-sequential-v410-stabilization-plan--mandatory-release-gates)
 
@@ -28,13 +28,13 @@ The transport and archive work above also resolves AUD-006/019 and new AUD-022/0
 - [x] Complete UI state and locale synchronization, literal replacements, asynchronous KDE integration, smoke isolation, IPC and file hardening, write reduction and documentation alignment.
 - [x] Exercise each issue at the relevant integration boundary and retain regressions. Use Section H for item-level evidence.
 
-## 3. Independent recheck — IN PROGRESS
+## 3. Independent recheck — VERIFIED ON DEVELOPMENT BUILD
 
-- [ ] Verify first run, upgrades, import/reset, concurrency, restart and interruption safety. Inject network, disk, worker and resource failures only into owned test fixtures.
-- [ ] Review privacy, accessibility, localization, hotplug behavior, clipboard preservation, UI responsiveness and resource release. Register additional findings with priority, impact, fix and test evidence.
-- [ ] Before enabling feature development, resolve blockers and pass automated CPU, GPU, migration and resilience baseline workflows with clean XDG roots and no `ARCVOICE_*` overrides. The owner explicitly allows later manual sign-off.
+- [x] Verify first run, upgrades, import/reset, concurrency, restart and interruption safety. Inject network, disk, worker and resource failures only into owned test fixtures.
+- [x] Review privacy, accessibility, localization, hotplug behavior, clipboard preservation, UI responsiveness and resource release. Register additional findings with priority, impact, fix and test evidence.
+- [x] Before enabling feature development, resolve blockers and pass automated CPU, GPU, migration and resilience baseline workflows with clean XDG roots and no `ARCVOICE_*` overrides. The owner explicitly allows later manual sign-off.
 
-## 4. Deliver the three v4.1.0 features — OPEN
+## 4. Deliver the three v4.1.0 features — IN PROGRESS
 
 - [ ] Optional continuous listening with explicit start/stop, waiting HUD, speech gating, bounded resources, safe clipboard use and no repeated insertions.
 - [ ] Full Whisper Large-v3 Live on Arc B580, measured against Batch for quality, punctuation, latency, throughput and memory.
