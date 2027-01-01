@@ -1,0 +1,212 @@
+diff --git a/tests/integration_full_app.rs b/tests/integration_full_app.rs
+index 110b763..2a4a41c 100644
+--- a/tests/integration_full_app.rs
++++ b/tests/integration_full_app.rs
+@@ -128,6 +128,38 @@ fn wait_for<F: Fn() -> bool>(timeout: Duration, pred: F) {
+     panic!("timeout waiting for condition");
+ }
+ 
++#[test]
++fn continuous_listening_requires_a_usable_silero_before_capture() {
++    let temp = tempdir().unwrap();
++    let xdg = setup_sandbox(temp.path());
++    let cfg: AppConfig = serde_json::from_str(
++        r#"{"transcription_mode":"real_time","continuous_listening":true}"#,
++    )
++    .unwrap();
++    let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
++    let calls = attempts.clone();
++    let (events, received) = std::sync::mpsc::channel();
++    let mut ctrl = Controller::spawn_with_all_hooks(
++        xdg,
++        cfg,
++        Dictionary::default(),
++        Box::new(|kind, _, _, _| Ok(Box::new(DummyBackend(kind.clone())))),
++        Box::new(FullSink(Default::default())),
++        Box::new(move |_, _| {
++            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
++            Ok(Box::new(DummyCap))
++        }),
++        false,
++        None,
++        move |event| { let _ = events.send(event); },
++    );
++    wait_for(Duration::from_secs(3), || matches!(ctrl.status().state, EngineState::Ready { .. }));
++    ctrl.send(ControllerCommand::Start);
++    ctrl.shutdown();
++    assert_eq!(attempts.load(std::sync::atomic::Ordering::SeqCst), 0);
++    assert!(received.try_iter().any(|e| matches!(e, ControllerEvent::CaptureFailed(_))));
++}
++
+ #[test]
+ fn full_app_ipc_lock_controller_config_dict_hotreload_and_standby_cycle() {
+     let dir = tempdir().unwrap();
+diff --git a/tests/regression_continuous.rs b/tests/regression_continuous.rs
+new file mode 100644
+index 0000000..2d9fd35
+--- /dev/null
++++ b/tests/regression_continuous.rs
+@@ -0,0 +1,163 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++
++//! Continuous listening through the real controller with fixture PCM only.
++
++use arc_voice::audio::{capture::AudioCaptureHandle, file_decode::decode_audio_file};
++use arc_voice::config::{AppConfig, XdgPaths};
++use arc_voice::controller::{
++    Controller, ControllerCommand, ControllerEvent, EngineState, OutputSink, default_backend_factory,
++};
++use arc_voice::postprocess::dictionary::Dictionary;
++use arc_voice::wayland::clipboard::ClipboardSnapshot;
++use std::path::PathBuf;
++use std::sync::{Arc, Mutex};
++use std::time::{Duration, Instant};
++
++type Callback = Box<dyn FnMut(&[f32]) + Send>;
++
++#[derive(Clone, Default)]
++struct Fixture(Arc<Mutex<Option<Callback>>>);
++
++impl Fixture {
++    fn feed(&self, pcm: &[f32]) {
++        for chunk in pcm.chunks(911) {
++            self.0.lock().unwrap().as_mut().unwrap()(chunk);
++            std::thread::sleep(Duration::from_millis(12));
++        }
++    }
++}
++
++impl AudioCaptureHandle for Fixture {
++    fn stop(self: Box<Self>) -> Vec<f32> {
++        self.0.lock().unwrap().take();
++        Vec::new()
++    }
++    fn cancel(self: Box<Self>) {
++        self.0.lock().unwrap().take();
++    }
++}
++
++#[derive(Default)]
++struct Selection {
++    text: String,
++    snapshots: Vec<String>,
++    pastes: Vec<String>,
++}
++
++struct Sink(Arc<Mutex<Selection>>);
++
++impl OutputSink for Sink {
++    fn clipboard_matches(&mut self, text: &str) -> bool {
++        self.0.lock().unwrap().text == text
++    }
++    fn save_clipboard(&mut self) -> Option<ClipboardSnapshot> {
++        let mut state = self.0.lock().unwrap();
++        let text = state.text.clone();
++        state.snapshots.push(text.clone());
++        Some(ClipboardSnapshot {
++            mime: "text/plain;charset=utf-8".into(),
++            bytes: text.into_bytes(),
++        })
++    }
++    fn copy_text(&mut self, text: &str) -> anyhow::Result<()> {
++        self.0.lock().unwrap().text = text.into();
++        Ok(())
++    }
++    fn restore_clipboard(&mut self, snapshot: &ClipboardSnapshot) -> anyhow::Result<()> {
++        self.0.lock().unwrap().text = String::from_utf8(snapshot.bytes.clone())?;
++        Ok(())
++    }
++    fn send_paste(&mut self, _: bool) -> anyhow::Result<bool> {
++        let mut state = self.0.lock().unwrap();
++        let text = state.text.clone();
++        state.pastes.push(text);
++        Ok(true)
++    }
++}
++
++fn wait_until(check: impl Fn() -> bool) {
++    let start = Instant::now();
++    while !check() {
++        assert!(start.elapsed() < Duration::from_secs(15), "timed out");
++        std::thread::sleep(Duration::from_millis(10));
++    }
++}
++
++#[test]
++#[ignore = "requires a TinyASR pack with Silero and a Russian speech fixture"]
++fn continuous_listening_restores_each_selection_and_rearms_after_speech() {
++    let path = |key| PathBuf::from(std::env::var_os(key).unwrap());
++    let tmp = tempfile::tempdir().unwrap();
++    let xdg = XdgPaths {
++        models_dir: tmp.path().join("models"),
++        runtime_dir_managed: tmp.path().join("runtime"),
++        ..XdgPaths::discover()
++    };
++    let mut cfg: AppConfig = serde_json::from_str(
++        r#"{"transcription_mode":"real_time","continuous_listening":true,
++            "language":"ru","vad_auto_stop":true,"vad_auto_stop_pause_ms":500}"#,
++    )
++    .unwrap();
++    cfg.custom_model_paths.insert("tinyasr".into(), path("TEST_TINY_MODEL"));
++    let speech = decode_audio_file(&path("TEST_ASR_RU")).unwrap();
++    let selection = Arc::new(Mutex::new(Selection::default()));
++    let input = Fixture::default();
++    let port = input.clone();
++    let entries = Arc::new(Mutex::new(Vec::new()));
++    let history = entries.clone();
++    let mut ctrl = Controller::spawn_with_all_hooks(
++        xdg, cfg, Dictionary::default(), default_backend_factory(),
++        Box::new(Sink(selection.clone())),
++        Box::new(move |request, output| {
++            assert!(!request.retain_pcm);
++            *port.0.lock().unwrap() = Some(output);
++            Ok(Box::new(port.clone()))
++        }),
++        false, None,
++        move |event| match event {
++            ControllerEvent::TranscriptCompleted(e) => history.lock().unwrap().push(e.text),
++            ControllerEvent::StateChanged(state) => println!("{}", state.ipc_status()),
++            ControllerEvent::Error(message) => panic!("engine failed: {message}"),
++            _ => {}
++        },
++    );
++    let ready = || matches!(ctrl.status().state, EngineState::Ready { .. });
++    let waiting = || ctrl.status().state.ipc_status().starts_with("waiting:");
++    wait_until(ready);
++    assert!(input.0.lock().unwrap().is_none());
++    ctrl.send(ControllerCommand::Start);
++    wait_until(|| ctrl.status().state.is_recording());
++    assert!(waiting(), "the initial state should indicate an open mic waiting for speech");
++    input.feed(&[0.0; 32000]);
++    assert!(selection.lock().unwrap().snapshots.is_empty());
++    for (index, previous) in ["before", "new user selection"].into_iter().enumerate() {
++        selection.lock().unwrap().text = previous.into();
++        input.feed(&speech);
++        assert!(ctrl.status().state.is_recording());
++        input.feed(&[0.0; 32000]);
++        wait_until(|| waiting() && ctrl.status().history_len > index);
++        let state = selection.lock().unwrap();
++        assert_eq!(state.text, previous);
++        assert_eq!(state.snapshots[index], previous);
++        assert_eq!(state.pastes.len(), index + 1);
++        let text = state.pastes[index].to_lowercase();
++        assert_eq!(text.matches("похвал").count(), 1, "{text}");
++        assert_eq!(text.matches("лукомор").count(), 1, "{text}");
++        assert_eq!(entries.lock().unwrap()[index], state.pastes[index].trim());
++    }
++    ctrl.send(ControllerCommand::Stop);
++    wait_until(ready);
++    assert!(input.0.lock().unwrap().is_none());
++    ctrl.send(ControllerCommand::Start);
++    wait_until(waiting);
++    input.feed(&speech[..16000]);
++    wait_until(|| ctrl.status().state.ipc_status().starts_with("recording:"));
++    ctrl.send(ControllerCommand::Cancel);
++    wait_until(ready);
++    ctrl.shutdown();
++    let state = selection.lock().unwrap();
++    assert_eq!(state.pastes.len(), 2);
++    assert_eq!(state.snapshots.len(), 2);
++    assert_eq!(state.text, "new user selection");
++    assert_eq!(entries.lock().unwrap().len(), 2);
++}

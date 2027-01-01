@@ -1,0 +1,89 @@
+diff --git a/src/config.rs b/src/config.rs
+index 3cd68d8..b2f37f5 100644
+--- a/src/config.rs
++++ b/src/config.rs
+@@ -205,6 +205,8 @@ impl HudPosition {
+ pub struct AppConfig {
+     pub active_model: String,
+     pub transcription_mode: TranscriptionMode,
++    /// Keep a manually started Live capture open between Silero-gated phrases.
++    pub continuous_listening: bool,
+     pub paste_mode: PasteMode,
+     pub language: LanguageChoice,
+     pub microphone: Option<String>,
+@@ -241,6 +243,7 @@ impl Default for AppConfig {
+         Self {
+             active_model: "tinyasr:en-ru-uk".to_string(),
+             transcription_mode: TranscriptionMode::Batch,
++            continuous_listening: false,
+             paste_mode: PasteMode::CtrlV,
+             language: LanguageChoice::Auto,
+             microphone: None,
+diff --git a/src/controller/live_input.rs b/src/controller/live_input.rs
+index b9f708c..20ca63a 100644
+--- a/src/controller/live_input.rs
++++ b/src/controller/live_input.rs
+@@ -6,7 +6,7 @@ use super::ControllerCommand;
+ use std::collections::VecDeque;
+ use std::sync::atomic::{AtomicBool, Ordering};
+ use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TrySendError};
+-use std::sync::{Arc, OnceLock};
++use std::sync::{Arc, Mutex, OnceLock};
+ 
+ const FRAME: usize = 1024;
+ const MAX_FRAMES: usize = 128; // 8.192 seconds at 16 kHz, 512 KiB of PCM
+@@ -16,6 +16,8 @@ const HISTORY_BYTES: usize = 64 * 1024;
+ pub enum CaptureFailure {
+     InputLost,
+     Overloaded,
++    VadUnavailable,
++    LiveUnavailable,
+ }
+ 
+ #[derive(Clone)]
+@@ -24,6 +26,7 @@ pub(super) struct Session {
+     pub token: Arc<()>,
+     pub cancelled: Arc<AtomicBool>,
+     failure: Arc<OnceLock<CaptureFailure>>,
++    updates: Arc<Mutex<Vec<super::continuous::Update>>>,
+ }
+ 
+ impl Session {
+@@ -33,6 +36,7 @@ impl Session {
+             token: Arc::new(()),
+             cancelled: Arc::new(AtomicBool::new(false)),
+             failure: Arc::new(OnceLock::new()),
++            updates: Arc::default(),
+         }
+     }
+ 
+@@ -52,6 +56,18 @@ impl Session {
+     pub fn failure(&self) -> Option<CaptureFailure> {
+         self.failure.get().copied()
+     }
++
++    pub fn notify(&self, update: super::continuous::Update) {
++        let mut pending = self.updates.lock().unwrap();
++        pending.push(update);
++        if pending.len() == 1 {
++            let _ = self.tx.send(ControllerCommand::SpeechUpdate(self.token.clone()));
++        }
++    }
++
++    pub fn take_updates(&self) -> Vec<super::continuous::Update> {
++        std::mem::take(&mut *self.updates.lock().unwrap())
++    }
+ }
+ 
+ /// A slow decoder cannot stall the recorder or silently omit part of a phrase.
+@@ -115,6 +131,10 @@ pub(super) struct LiveHistory {
+ }
+ 
+ impl LiveHistory {
++    pub fn len(&self) -> usize {
++        self.bytes
++    }
++
+     pub fn push(&mut self, mut text: String) {
+         if text.len() > HISTORY_BYTES {
+             let mut start = text.len() - HISTORY_BYTES;
