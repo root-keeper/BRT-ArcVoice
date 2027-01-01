@@ -74,7 +74,15 @@ Previous audits flagged `~/Проекты/ArcVoice` because it has no Git remote
 
 ---
 
-## 5. Open Decisions & Next Steps
+## 5. Phase 2 Retirement & Unique Local Archive (Completed 2027-01-01)
 
-- **Phase 2 cleanup approval required:** Removal of confirmed redundant build caches and optional retirement of superseded v3 working copies (`~/ai/gemini/ArcVoice`, `~/ai/deepseek/BRT-Portfolio/BRT-ArcVoice`, `~/ai/grok and other/BRT-Build/BRT-ArcVoice`, `~/Проекты/ArcVoice`, and `~/ai/gemini/ArcVoice v3.1.0` once `dev/v4.1` is verified on GitHub) requires explicit owner authorization. See [`docs/CACHE_INVENTORY.md`](CACHE_INVENTORY.md).
-- **Stage 4 feature work:** Resume from `~/ai/gemini/ArcVoiceGlobal/BRT-ArcVoice` on branch `dev/v4.1`. See [`docs/HANDOFF.md`](HANDOFF.md) and [`docs/DEVELOPMENT_STATUS.md`](DEVELOPMENT_STATUS.md).
+With explicit owner authorization, Phase 2 cleanup was executed after a second per-tree verification for unique commits, untracked/ignored files, local notes, and research artifacts:
+
+1. **Compact local archive preserved outside Git:**
+   - Path: `~/ai/gemini/ArcVoiceGlobal/local-archive/pre-cleanup-unique-20270101.tar.gz` (`1.1 MiB`, `SHA-256: fd11ef31903f004a34accebf69b3da247f87d8b02e575b75967462d935b48476`).
+   - Contents: historical untracked `GEMINI.md` files from `ArcVoice v3.1.0`, `ArcVoice` (v3), and `Проекты/ArcVoice`; complete SHA-1 Git bundle (`proekty-arcvoice-sha1.bundle`) + working-tree diff (`working-tree-vs-c6069f8.diff`), `README-MIGRATION.md`, `SHA256SUMS`, logs, `config_v3.json`, `ArcVoice.exe`, `ArcVoiceV2.exe`, and `test_16k.wav` from `Проекты/ArcVoice`; v3 `.buildinfo.txt` / `SHA256SUMS.txt` metadata from `gemini/ArcVoice` and `BRT-Build/BRT-ArcVoice`; and a copy of `arcvoice_openvino_crash_report.md`.
+2. **Superseded working trees removed:**
+   - `~/ai/gemini/ArcVoice v3.1.0`, `~/ai/gemini/ArcVoice`, `~/Проекты/ArcVoice`, `~/ai/deepseek/BRT-Portfolio/BRT-ArcVoice` (plus `.BRT-ArcVoice-git-backup.fgd9oA`), and `~/ai/grok and other/BRT-Build/BRT-ArcVoice`.
+   - Preserved untouched: `~/ai/gemini/release-ready` (`801 MiB`, v3.0.0 release packages), `~/Downloads/ArcVoice-v4` (`3.6 MiB`), `~/Archive-Staging/ResearchMultiLinux/sources/BRT-ArcVoice` (part of `ResearchMultiLinux`), and `~/ai/archive/ArcVoice-legacy` (`16 KiB`).
+3. **Sole canonical working copy:** `~/ai/gemini/ArcVoiceGlobal/BRT-ArcVoice` (`dev/v4.1`, `git fsck --full` verified clean, synced with `origin/dev/v4.1`).
+4. **Stage 4 feature work:** Paused indefinitely at owner request. Resume from `~/ai/gemini/ArcVoiceGlobal/BRT-ArcVoice` on branch `dev/v4.1`; see [`docs/HANDOFF.md`](HANDOFF.md) and [`docs/DEVELOPMENT_STATUS.md`](DEVELOPMENT_STATUS.md).

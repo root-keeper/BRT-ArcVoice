@@ -53,8 +53,12 @@ Compiled `.cl_cache` / `.onednn.cl_cache` / `.blob` files are hardware- and driv
 
 ---
 
-## 4. Preservation & Reproducibility Guarantees
+## 4. Preservation & Post-Phase-2 Status (2027-01-01)
 
-- **Zero model weight deletion in Phase 1.** All weight trees under `~/AI-Models/speech/`, `~/.local/share/arcvoice/`, and `~/AI-Models/arcvoice-v4.1-dev/gui/large/` remain untouched.
-- **Unique export scripts identified:** `~/.cache/arcvoice-v4-spike/gigaam-export/{export_gigaam.py,modeling_gigaam.py,ru_feats.npy,ru_feat_len.npy,rust_tokens.txt}` (`428 KiB`) is **not** stored in Git and must be preserved (Class C/D).
+- **Zero unique model weights deleted in Phase 2.** All canonical and unique weight trees remain verified on disk:
+  - `~/AI-Models/speech/` (`2.1 GiB`: `whisper-large-v3-turbo-fp16-ov`, `gigaam-v3-e2e-rnnt-ov`, `tinyasr`, and both distinct Silero VAD files `silero_vad-telegram.onnx` `1a153a22...` and `tinyasr/silero_vad.onnx` `f6f4407b...`).
+  - `~/AI-Models/arcvoice-v4.1-dev/gui/large/data/arcvoice/models/whisper-v3-220761e60602a5ca694c409d5f424563b75d6820` (`2.9 GiB`, sole local copy of full Whisper Large-v3 FP16).
+  - `~/.gemini/antigravity/brain/fc4a1176-7a59-45e3-b0a7-f2a51cc402fc/scratch/qa_isolated/data/arcvoice/models/qwen3-fp16-int8-bb0740b326c4a687` (`2.3 GiB`, sole local copy of legacy v3 Qwen3-ASR 1.7B).
+- **Redundant copies removed in Phase 2:** The 58 completed QA profiles under `~/AI-Models/arcvoice-v4.1-dev/gui/` (holding duplicated TinyASR packs and compact OpenVINO copies), the extracted duplicate `~/.cache/arcvoice-v4-spike/openvino/openvino_genai_ubuntu24_2026.5.1.0_x86_64`, and all obsolete OpenVINO `.cl_cache` GPU shader directories listed in Section 3 were removed. The official `.tar.gz` (`137 MiB`) and trimmed `dist-v4/` runtime archives (`80 MiB`) remain intact.
+- **Unique export scripts preserved:** `~/.cache/arcvoice-v4-spike/gigaam-export/{export_gigaam.py,modeling_gigaam.py,ru_feats.npy,ru_feat_len.npy,rust_tokens.txt}` (`428 KiB`) remains intact.
 - **Active v4.0.0 user profile preserved:** `~/.config/arcvoice/config_v4.json`, `~/.local/share/arcvoice/models/tinyasr`, and `~/.local/share/arcvoice/runtime/openvino-2026.5.1.0` are untouched so the installed `brt-arcvoice 4.0.0-1` application continues operating normally.

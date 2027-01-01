@@ -102,30 +102,37 @@
 
 ---
 
-## 4. Phase 2 Safe Cleanup Plan (Awaiting Owner Approval)
+## 4. Phase 2 Cleanup Execution Record (Completed 2027-01-01)
 
-No files were deleted during Phase 1. Verified via `ps` and `lsof`: **zero active ArcVoice processes** hold open file descriptors in `~/.cache/arcvoice-v4-spike`, `~/.cache/arcvoice-41`, or `~/.cache/arcvoice-v3.bak`.
+With explicit owner authorization, Phase 2 cleanup was executed after verifying zero active ArcVoice/Podman/Sway processes (`ps`, `lsof`), Btrfs subvolume boundaries (`@home`, `@home_cache`), and creating the compact local archive `~/ai/gemini/ArcVoiceGlobal/local-archive/pre-cleanup-unique-20270101.tar.gz` (`1.1 MiB`, `SHA-256: fd11ef31...`). Because ArcVoice development is paused indefinitely, reproducible v4.1 build caches were also removed to maximize free space while preserving everything needed to rebuild cleanly from scratch.
 
-### Tier 1 — Highest Confidence, Strictly Reproducible ArcVoice Build & Obsolete Shader Caches (`~26.8 GiB`)
+### 4.1 Removed Targeted Paths
 
-Exact targeted paths (no globs, preserves active `target/`, `cargo-home/`, `podman-storage/`, `podman-rustup/`, `openvino/`, `dist-v4/`, `audio/`, `gigaam-export/`, `layer-shell-sysroot/`, `logs/`, `gui/`, `pause-20270101/`, and `arcvoice-v3.bak`):
+- **Tier 1 & v4.1 build/packaging caches (`~/.cache/arcvoice-v4-spike`):** `v4-target` (`11 GiB`), `ov_cache` (`4.4 GiB`), `podman-storage` (`2.8 GiB`, reset via `podman system reset --force`) + `podman-run`, `cli_cache` (`2.0 GiB`), `gui_smoke_cache` (`883 MiB`), `target-fedora` (`776 MiB`), `target-debian13` (`776 MiB`), `target-ubuntu24` (`775 MiB`), `podman-rustup` (`582 MiB`), `openvino/openvino_genai_ubuntu24_2026.5.1.0_x86_64` (`~393 MiB` extracted duplicate; `.tar.gz` preserved), `cargo-home` (`366 MiB`), `cargo-target` (`119 MiB`).
+- **Tier 1 & active v4.1 build/GUI caches (`~/.cache/arcvoice-41`):** `probe/legacy-ov` (`4.9 GiB`), `target` (`4.1 GiB`), `gui-cache` (`1.3 GiB`), `probe/{large-size,cache-bounded,cache-reusekernels,cache-maskdyn,cache-reuse,whisper-size,incr,trial,trial2,size,tiny-ffi.rmeta,trial.*.rcgu.o}` (`~1.15 GiB`), `cache` (`26 MiB`), `compare-18a3b77` (`24 MiB`), `compare-b3b43d3` (`20 MiB`).
+- **Tier 2 legacy shader caches:** `~/.cache/arcvoice-v3.bak/{ov_cache,whisper,cache_linux}` (`5.9 GiB`, logs preserved) and `~/.gemini/antigravity/brain/fc4a1176-7a59-45e3-b0a7-f2a51cc402fc/scratch/qa_isolated/{cache,nogpu_ru/cache,nogpu_en/cache}` (`7.3 GiB`; unique `qwen3-fp16-int8` model weights `2.3 GiB` preserved).
+- **Tier 2 completed QA profiles:** 58 completed test profiles under `~/AI-Models/arcvoice-v4.1-dev/gui/` (`~1.3 GiB`; `gui/large/` holding the sole local copy of Whisper Large-v3 FP16 was strictly preserved).
+- **Tier 2 superseded source trees (`~6.1 GiB`):** `~/ai/gemini/ArcVoice v3.1.0`, `~/ai/gemini/ArcVoice`, `~/Проекты/ArcVoice`, `~/ai/deepseek/BRT-Portfolio/BRT-ArcVoice` (+ `.BRT-ArcVoice-git-backup.fgd9oA`), and `~/ai/grok and other/BRT-Build/BRT-ArcVoice`.
 
-1. `~/.cache/arcvoice-v4-spike/v4-target` — `11 GiB` (Class A, old v4.0 Cargo build output)
-2. `~/.cache/arcvoice-v4-spike/ov_cache` — `4.4 GiB` (Class B, Phase 0/1 shader cache)
-3. `~/.cache/arcvoice-v4-spike/target-fedora` — `776 MiB` (Class A, v4.0 Podman Cargo target)
-4. `~/.cache/arcvoice-v4-spike/target-debian13` — `776 MiB` (Class A, v4.0 Podman Cargo target)
-5. `~/.cache/arcvoice-v4-spike/target-ubuntu24` — `775 MiB` (Class A, v4.0 Podman Cargo target)
-6. `~/.cache/arcvoice-v4-spike/cli_cache` — `2.0 GiB` (Class B, v4.0 CLI shader cache)
-7. `~/.cache/arcvoice-v4-spike/gui_smoke_cache` — `883 MiB` (Class B, v4.0 GUI smoke cache)
-8. `~/.cache/arcvoice-v4-spike/cargo-target` — `119 MiB` (Class A, Phase 0 spike binary target)
-9. `~/.cache/arcvoice-41/probe/legacy-ov` — `4.9 GiB` (Class B, pre-AUD-014 shader comparison cache)
-10. `~/.cache/arcvoice-41/probe/large-size`, `cache-bounded`, `cache-reusekernels`, `cache-maskdyn`, `cache-reuse`, `whisper-size`, `incr`, `trial`, `trial2`, `size` — `~1.15 GiB` (Class A/B, completed AUD-012/AUD-014 benchmark caches; preserves `probe/packaging/` and all `.py`/`.rs`/`.log` scripts)
+### 4.2 Verified Disk Space Results (`df` and remaining `du`)
 
-**Tier 1 Total Reclaimable:** **`~26.8 GiB`** with zero loss of models, unique scripts, logs, active v4.1 build cache, or offline Podman packaging caches.
+| Metric / Path | Before Phase 2 | After Phase 2 | Notes |
+| --- | ---: | ---: | --- |
+| `/dev/nvme0n1p2` used (`df`) | `221 GiB` (`236,873,678,848 B`, 48%) | `192 GiB` (`205,911,261,184 B`, 42%) | **`28.84 GiB` (`30.96 GB`) physical space reclaimed** (`compress=zstd:3`; `/home/.snapshots` retains prior `@home` snapshot extents until Snapper expiry) |
+| `/dev/nvme0n1p2` available (`df`) | `240 GiB` (`257,266,647,040 B`) | `269 GiB` (`287,884,214,272 B`) | **`+28.51 GiB` (`+30.62 GB`) net free space** |
+| `~/.cache/arcvoice-v4-spike` | `25 GiB` | `260 MiB` | Retained: `openvino/*.tar.gz` (`137 MiB`), `dist-v4/` (`122 MiB`), `appimage-runtime/`, `audio/`, `gigaam-export/`, `layer-shell-sysroot/`, `rust-spike/` |
+| `~/.cache/arcvoice-41` | `12 GiB` | `39 MiB` | Retained: `tools/` (`36 MiB`), `logs/` (`1.4 MiB`), `probe/` (`952 KiB` incl. `packaging/` + scripts/logs), `gui/` (`248 KiB`), `pause-20270101/`, `env`, helper scripts |
+| `~/.cache/arcvoice-v3.bak` | `5.9 GiB` | `24 KiB` | Retained: `arcvoice.log`, `arc_voice_linux.log` |
+| `~/.cache/arcvoice` | `4.0 KiB` | `4.0 KiB` | Untouched active host v4.0.0 log |
+| `~/AI-Models/arcvoice-v4.1-dev` | `4.2 GiB` | `2.9 GiB` | Retained: sole Whisper Large-v3 FP16 in `gui/large/`, `catalog-pinned.json`, `probe/gigaam-masked/` |
+| `~/AI-Models/speech` | `2.1 GiB` | `2.1 GiB` | Untouched: Whisper Turbo, GigaAM-v3, TinyASR, both Silero VAD files (SHA-256 verified) |
+| `~/.gemini/antigravity/brain/fc4a1176-...` | `9.4 GiB` | `2.3 GiB` | Retained: sole local `qwen3-fp16-int8` weights + QA scripts/audio/config |
+| `~/ai/gemini/ArcVoiceGlobal` | `~9.5 MiB` | `11 MiB` | Sole canonical repo `BRT-ArcVoice` + `local-archive/pre-cleanup-unique-20270101.tar.gz` (`1.1 MiB`) + `GEMINI.md` |
+| Host v4.0.0 (`~/.local/share/arcvoice`, `~/.config/arcvoice`, `/usr/bin/arc-voice`) | `438 MiB` + `4 KiB` | `438 MiB` + `4 KiB` | Untouched and intact |
 
-### Tier 2 — Optional Additional Space (Requires Separate Explicit Owner Permission)
+### 4.3 Rebuilding From Scratch When Resuming
 
-- `~/.cache/arcvoice-v3.bak/{ov_cache,whisper,cache_linux}` — `5.9 GiB` (legacy v3/v4.0 shader caches; explicitly held per constraints)
-- `~/.gemini/antigravity/brain/fc4a1176-7a59-45e3-b0a7-f2a51cc402fc/scratch/qa_isolated/{cache,nogpu_ru,nogpu_en}` — `7.3 GiB` (legacy v3 QA shader caches; excludes `data/arcvoice/models/qwen3-fp16-int8-...` `2.3 GiB`)
-- Superseded v3 source trees (`~/ai/gemini/ArcVoice` `3.1 GiB`, `~/ai/grok and other/BRT-Build/BRT-ArcVoice` `1.5 GiB`, `~/ai/deepseek/BRT-Portfolio/BRT-ArcVoice` `505 MiB`, `~/Проекты/ArcVoice` `506 MiB`, and `~/ai/gemini/ArcVoice v3.1.0` `510 MiB` once `dev/v4.1` is verified on GitHub) — `~6.1 GiB`
-- Completed non-`large`/non-`gpu2` dev GUI test profiles under `~/AI-Models/arcvoice-v4.1-dev/gui/` — `~1.18 GiB`
+Because `cargo-home`, `target`, `podman-storage`, and `podman-rustup` were cleared:
+1. Source `~/.cache/arcvoice-41/env` as before (`layer-shell-sysroot`, `audio/`, `gigaam-export/`, `tools/`, `dist-v4/`, and `openvino/*.tar.gz` remain in place).
+2. Run an online `cargo fetch --locked` once to repopulate `$CARGO_HOME` from `Cargo.lock` before using `--offline` test helpers.
+3. For Stage 7 packaging, `packaging/build_all.sh` will automatically rebuild Podman builder images from `packaging/Containerfile.*` into `$V4/podman-storage`. No rebuild was triggered after cleanup so the reclaimed space remains free.

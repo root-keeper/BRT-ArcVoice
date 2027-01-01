@@ -4,16 +4,18 @@
 
 The independent baseline passed on the development build at `3977eed` and was re-verified after repository consolidation on `dev/v4.1` (`125 passed; 0 failed; 26 ignored` offline Rust tests, `6/6` packaging unit tests, `0` compiler warnings). Private Sway profiles verified CPU and GPU setup, restart, all four engine variants, migration, cancellation and recovery. See [the baseline evidence](v4.1_features.md#independent-baseline-recheck--2027-01-01). The owner paused development after the first two continuous listening tests reproduced missing behavior. Packaged gates and manual acceptance remain open.
 
-## Consolidation update · 2027-01-01
+## Consolidation & cleanup update · 2027-01-01 (Phase 2 completed)
 
 - **Canonical GitHub branch:** `dev/v4.1` on `https://github.com/root-keeper/BRT-ArcVoice` (`main` at `b3b43d3` / `v4.0.0` remains untouched).
-- **Canonical local working copy:** `~/ai/gemini/ArcVoiceGlobal/BRT-ArcVoice` (clean SHA-256 clone preserving all 59 linear commits from `b3b43d3` -> `a3390a7`, plus consolidation documentation and archived Stage 4 patches). The pre-consolidation checkout at `~/ai/gemini/ArcVoice v3.1.0` was left untouched pending Phase 2 owner approval.
-- **Archived Stage 4 patches in Git:** Both draft patches previously stored only in `~/.cache/arcvoice-41/pause-20270101/` (outside Snapper snapshots) are now versioned under [`docs/patches/pause-20270101/`](patches/pause-20270101/) (`continuous-tests.patch` and `continuous-draft.patch`). Both apply cleanly (`git apply --check`) and remain unapplied so `dev/v4.1` builds and passes tests cleanly.
+- **Sole canonical local working copy:** `~/ai/gemini/ArcVoiceGlobal/BRT-ArcVoice` (clean SHA-256 clone preserving all 59 linear commits from `b3b43d3` -> `a3390a7`, plus consolidation documentation and archived Stage 4 patches). All five superseded local working trees (`~/ai/gemini/ArcVoice v3.1.0`, `~/ai/gemini/ArcVoice`, `~/Проекты/ArcVoice`, `~/ai/deepseek/BRT-Portfolio/BRT-ArcVoice`, `~/ai/grok and other/BRT-Build/BRT-ArcVoice`) were retired in Phase 2 after archiving unique local artifacts into `~/ai/gemini/ArcVoiceGlobal/local-archive/pre-cleanup-unique-20270101.tar.gz` (`1.1 MiB`, SHA-256 verified).
+- **Build caches cleared (development paused indefinitely):** Reproducible Cargo (`target`, `cargo-home`), Podman (`podman-storage`, `podman-rustup`), shader (`ov_cache`, `gui-cache`, `probe/legacy-ov`, `arcvoice-v3.bak`), and 58 completed QA profiles (including `gpu2`) were cleared in Phase 2 (`~28.8 GiB` physical Btrfs space freed; `~/.cache/arcvoice*` reduced from `~42.9 GiB` to `~299 MiB`). **When resuming**, run online `cargo fetch --locked` once to repopulate `$CARGO_HOME` before using `--offline` helpers, and re-seed any needed isolated Sway GPU profile from the preserved local runtime archives (`$V4/dist-v4/` and `$V4/openvino/*.tar.gz`).
+- **Preserved local dependencies & models:** `~/AI-Models/speech/` (Whisper Turbo, GigaAM-v3, TinyASR, both Silero VAD variants), `~/AI-Models/arcvoice-v4.1-dev/gui/large/` (sole local Whisper Large-v3 FP16 copy), `$V4/{dist-v4,openvino/*.tar.gz,audio,gigaam-export,layer-shell-sysroot,appimage-runtime,rust-spike}`, `$AV/{env,check*,gui,logs,tools,pause-20270101,probe/packaging}`, and the active host v4.0.0 installation (`/usr/bin/arc-voice`, `~/.local/share/arcvoice`, `~/.config/arcvoice`) are all intact.
+- **Archived Stage 4 patches in Git:** Both draft patches (`continuous-tests.patch` and `continuous-draft.patch`) are versioned under [`docs/patches/pause-20270101/`](patches/pause-20270101/). Both apply cleanly (`git apply --check`) and remain unapplied.
 - **Companion consolidation docs:**
-  - [`docs/DEVELOPMENT_STATUS.md`](DEVELOPMENT_STATUS.md) — verified facts, test results, hypotheses, and open decisions
-  - [`docs/CONSOLIDATION.md`](CONSOLIDATION.md) — GitHub/local tree audit and forensic verdict on `~/Проекты/ArcVoice`
+  - [`docs/DEVELOPMENT_STATUS.md`](DEVELOPMENT_STATUS.md) — verified facts, test results, hypotheses, and pause state
+  - [`docs/CONSOLIDATION.md`](CONSOLIDATION.md) — GitHub/local tree audit, forensic verdict on `~/Проекты/ArcVoice`, and Phase 2 retirement record
   - [`docs/MODELS_AND_RUNTIMES.md`](MODELS_AND_RUNTIMES.md) — local and upstream model/runtime inventory
-  - [`docs/CACHE_INVENTORY.md`](CACHE_INVENTORY.md) — A–E cache classification and Phase 2 cleanup plan (awaiting owner approval)
+  - [`docs/CACHE_INVENTORY.md`](CACHE_INVENTORY.md) — A–E cache classification, Phase 2 cleanup record, and rebuild-from-scratch notes
 
 ## Pause checkpoint · 2027-01-01
 

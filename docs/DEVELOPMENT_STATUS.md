@@ -51,9 +51,9 @@ Executed offline against `~/ai/gemini/ArcVoiceGlobal/BRT-ArcVoice` using `rustc 
 
 ---
 
-## 3. Open Decisions Requiring Owner Input
+## 3. Open Decisions & Current Pause State
 
-1. **Phase 2 disk space cleanup:** Approve Tier 1 reproducible cache removal (`~26.8 GiB`) and optionally Tier 2 legacy caches/trees (`~20.5 GiB`) documented in [`docs/CACHE_INVENTORY.md`](CACHE_INVENTORY.md).
-2. **Stage 4 resumption timing:** Confirm when to resume Stage 4 starting with `docs/patches/pause-20270101/continuous-tests.patch`.
+1. **Phase 2 disk space cleanup — COMPLETED (2027-01-01):** Tier 1, Tier 2, and reproducible v4.1 build caches (`target`, `cargo-home`, `podman-storage`, `podman-rustup`, `gui-cache`), 58 completed QA profiles, legacy shader caches, and all 5 superseded source trees were removed with owner approval (`28.84 GiB` physical space reclaimed on `/dev/nvme0n1p2`; unique pre-cleanup files preserved in `~/ai/gemini/ArcVoiceGlobal/local-archive/pre-cleanup-unique-20270101.tar.gz`). See [`docs/CACHE_INVENTORY.md`](CACHE_INVENTORY.md).
+2. **Stage 4 resumption timing (paused indefinitely):** When resuming in `~/ai/gemini/ArcVoiceGlobal/BRT-ArcVoice`, first repopulate `$CARGO_HOME` via online `cargo fetch --locked` before running offline test helpers, then start with `docs/patches/pause-20270101/continuous-tests.patch`.
 3. **Code formatting & Clippy gate:** Decide whether to run a dedicated `cargo fmt` commit and install `clippy` before Stage 7 packaging.
 4. **Release promotion:** Keep `v3.0.0` as Latest stable and `v4.0.0` as Pre-release until all five Stage 7/8 release gates and Section F manual checks pass for `v4.1.0`.
