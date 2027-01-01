@@ -1,8 +1,8 @@
 # BRT™ ArcVoice 4.1.0 roadmap
 
-**2027-01-01 · Stage 4 IN PROGRESS · Release blocked**
+**2027-01-01 · Stage 4 PAUSED AT OWNER REQUEST · Release blocked**
 
-The independent baseline passed on the development build at `3977eed`. The offline suite passed 125 tests. Private Sway profiles verified CPU and GPU setup, restart, all four engine variants, migration, cancellation and recovery. See [the baseline evidence](v4.1_features.md#independent-baseline-recheck--2027-01-01). Continue with optional continuous listening, then full Large-v3 Live and GigaAM tuning. Packaged gates and manual acceptance remain open.
+The independent baseline passed on the development build at `3977eed`. The offline suite passed 125 tests. Private Sway profiles verified CPU and GPU setup, restart, all four engine variants, migration, cancellation and recovery. See [the baseline evidence](v4.1_features.md#independent-baseline-recheck--2027-01-01). The [pause checkpoint](HANDOFF.md#pause-checkpoint--2027-01-01) records two expected failures for continuous listening and the local test patch. Packaged gates and manual acceptance remain open.
 
 [Resume instructions](HANDOFF.md) · [Current defect and feature register](v4.1_features.md#section-h--410-execution-record) · [Original release gates](v4.1_features.md#section-g-sequential-v410-stabilization-plan--mandatory-release-gates)
 
@@ -34,9 +34,9 @@ The transport and archive work above also resolves AUD-006/019 and new AUD-022/0
 - [x] Review privacy, accessibility, localization, hotplug behavior, clipboard preservation, UI responsiveness and resource release. Register additional findings with priority, impact, fix and test evidence.
 - [x] Before enabling feature development, resolve blockers and pass automated CPU, GPU, migration and resilience baseline workflows with clean XDG roots and no `ARCVOICE_*` overrides. The owner explicitly allows later manual sign-off.
 
-## 4. Deliver the three v4.1.0 features — IN PROGRESS
+## 4. Deliver the three v4.1.0 features — PAUSED
 
-- [ ] Optional continuous listening with explicit start/stop, waiting HUD, speech gating, bounded resources, safe clipboard use and no repeated insertions.
+- [ ] On resumption, start with the missing Silero and initial waiting state tests. Implement optional continuous listening with explicit start/stop, waiting HUD, speech gating, bounded resources, safe clipboard use and no repeated insertions.
 - [ ] Full Whisper Large-v3 Live on Arc B580, measured against Batch for quality, punctuation, latency, throughput and memory.
 - [ ] GigaAM-v3 Live improvements beyond the cold-start fix, informed by actual IR inputs and state support.
 

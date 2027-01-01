@@ -1,8 +1,16 @@
 # BRT™ ArcVoice 4.1.0 development handoff
 
-**2027-01-01 · Stage 4 IN PROGRESS · Release NO-GO**
+**2027-01-01 · Stage 4 PAUSED AT OWNER REQUEST · Release NO-GO**
 
-The independent baseline passed on the development build at `3977eed`. The offline suite passed 125 tests. Private Sway profiles verified CPU and GPU setup, restart, all four engine variants, migration, cancellation and recovery. See [the baseline evidence](v4.1_features.md#independent-baseline-recheck--2027-01-01). Continue with optional continuous listening, then full Large-v3 Live and GigaAM tuning. Packaged gates and manual acceptance remain open.
+The independent baseline passed on the development build at `3977eed`. The offline suite passed 125 tests. Private Sway profiles verified CPU and GPU setup, restart, all four engine variants, migration, cancellation and recovery. See [the baseline evidence](v4.1_features.md#independent-baseline-recheck--2027-01-01). The owner paused development after the first two continuous listening tests reproduced missing behavior. Packaged gates and manual acceptance remain open.
+
+## Pause checkpoint · 2027-01-01
+
+The last tested source commit is `3977eed`. The baseline evidence is committed in `8e53127`. All 29 defect entries have development verification. No 4.1 feature has shipped. No jobs remain active. The source and test trees match the tested commit.
+
+Two draft tests ran against the baseline. In `watch-missing-red.log`, the controller invoked the simulated capture factory once with an invalid Silero file. In `listen-cpu-red.log`, TinyASR entered `recording:` immediately instead of waiting for speech. The second test stopped at that assertion. Its later clipboard, repeated speech, stop and cancellation assertions have yet to run. Neither test used the physical microphone.
+
+After the owner resumes work, begin with the two tests below. Their local patch applies to this checkout and is excluded from the passing suite. The separate `continuous-draft.patch` contains incomplete configuration and session sketches with unresolved references. Leave it out of builds.
 
 ## Resume in this checkout
 
@@ -18,6 +26,18 @@ git log -1 --format='%H %s'
 git remote get-url origin
 source /home/fqu/.cache/arcvoice-41/env
 ```
+
+To reproduce the two expected failures after resuming, use the isolated environment above. Apply the test patch only once.
+
+```bash
+git apply --check "$AV/pause-20270101/continuous-tests.patch"
+git apply "$AV/pause-20270101/continuous-tests.patch"
+bash "$AV/check" resume-vad --test integration_full_app continuous_listening
+TEST_TINY_MODEL="$SPEECH/tinyasr" TEST_ASR_RU="$V4/audio/ru_sample.wav" \
+  bash "$AV/check" resume-listen --test regression_continuous -- --ignored --test-threads=1 --nocapture
+```
+
+### Earlier transfer history
 
 - Remote `https://github.com/root-keeper/BRT-ArcVoice.git` matched the local base at intake. Remote HEAD, `main` and `v4.0.0` resolved to `b3b43d3`. This checkout uses SHA-256 Git object IDs. At the original pause the last code commit was `18a3b77`. The register and roadmap commit is `5fe726e`. The handoff commit is its immediate child, `docs: checkpoint the local 4.1 development handoff`. Recover the exact checkpoint ID even after later commits with `git log -1 --format='%H %s' --fixed-strings --grep='docs: checkpoint the local 4.1 development handoff'`.
 - The original transfer included all pending source and test changes. No patch, stash, rebase or other checkout is needed. Leave any later changes intact. All build, download and test jobs for this checkpoint finished. No automatic task was scheduled.
@@ -66,9 +86,9 @@ The Bash environment file above and diagnostic helpers are local to this host, o
 - Existing models under `/home/fqu/AI-Models/speech` (`$SPEECH`) include `tinyasr`, `whisper-large-v3-turbo-fp16-ov` and `gigaam-v3-e2e-rnnt-ov`. Full Large-v3 and Parakeet were absent at intake. At this checkpoint the resumed GUI has installed Large-v3 under `$M/gui/large/data/arcvoice/models/whisper-v3-220761e60602a5ca694c409d5f424563b75d6820`. Reuse this exact model. `$M/catalog-pinned.json` records TinyASR revision `0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239`. The resumed application pins that revision.
 - Reuse `$V4/audio/{ru_sample.wav,en_sample.wav}` and `$V4/gigaam-export/{ru_feats.npy,rust_tokens.txt}` read-only. The Intel runtime is `$V4/openvino/openvino_genai_ubuntu24_2026.5.1.0_x86_64` with a sibling `.tar.gz`. The compact archives are under `$V4/dist-v4/`. Local SHA-256 values and payload sizes are in [MODEL_SOURCE.md](MODEL_SOURCE.md). HTTP lengths matched the Intel archive (142,799,953 bytes) and compact Zstandard archive (35,013,106 bytes).
 
-## Checks completed before the pause
+## Historical checks before the first pause
 
-The owner stopped work after the checkpoint runs. The following commands are for the next agent. Use fresh log names to preserve the original evidence.
+These commands refer to the first transfer. The ledger script checks historical counts only. Use fresh log names to preserve the original evidence.
 
 ```bash
 source /home/fqu/.cache/arcvoice-41/env
@@ -87,7 +107,7 @@ python3 "$AV/compare.py"
 
 ## Remaining acceptance
 
-The next agent owns all further verification, including documentation changes in this final commit. Follow [the roadmap](ROADMAP.md) and Sections F–H of the register. Demonstrate clean GUI setup and real fixture transcripts for CPU and Intel GPU, restart, unload and reload, v3/v4.0 migration, interrupted downloads and worker recovery. Complete the independent recheck. The owner permits feature development after blockers are resolved and automated baseline workflows pass. Repeat baseline, long-session, performance, localization, GUI and package checks after feature work. Both READMEs and release metadata remain at 4.0. Prepare bilingual release notes only for demonstrated behavior. Manual owner acceptance remains mandatory.
+Stages 1–3 passed on the development build. After resumption, follow [the roadmap](ROADMAP.md) and Sections F–H of the register. Complete the three Stage 4 features, then repeat setup, migration, interruption, long-session, performance, localization and GUI checks with the integrated code and the actual local packages. Refresh the Arch source pin at the packaging checkpoint. Manual owner acceptance and separate publication authorization remain outstanding.
 
 ## Authority and boundaries
 
