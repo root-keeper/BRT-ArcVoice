@@ -1,37 +1,48 @@
 # BRT™ ArcVoice 4.1.0 development handoff
 
-**2027-01-01 · Stage 4 PAUSED AT OWNER REQUEST · Release NO-GO**
+**2027-01-01 · Consolidated on `dev/v4.1` · Stage 4 PAUSED AT OWNER REQUEST · Release NO-GO**
 
-The independent baseline passed on the development build at `3977eed`. The offline suite passed 125 tests. Private Sway profiles verified CPU and GPU setup, restart, all four engine variants, migration, cancellation and recovery. See [the baseline evidence](v4.1_features.md#independent-baseline-recheck--2027-01-01). The owner paused development after the first two continuous listening tests reproduced missing behavior. Packaged gates and manual acceptance remain open.
+The independent baseline passed on the development build at `3977eed` and was re-verified after repository consolidation on `dev/v4.1` (`125 passed; 0 failed; 26 ignored` offline Rust tests, `6/6` packaging unit tests, `0` compiler warnings). Private Sway profiles verified CPU and GPU setup, restart, all four engine variants, migration, cancellation and recovery. See [the baseline evidence](v4.1_features.md#independent-baseline-recheck--2027-01-01). The owner paused development after the first two continuous listening tests reproduced missing behavior. Packaged gates and manual acceptance remain open.
+
+## Consolidation update · 2027-01-01
+
+- **Canonical GitHub branch:** `dev/v4.1` on `https://github.com/root-keeper/BRT-ArcVoice` (`main` at `b3b43d3` / `v4.0.0` remains untouched).
+- **Canonical local working copy:** `~/ai/gemini/ArcVoiceGlobal/BRT-ArcVoice` (clean SHA-256 clone preserving all 59 linear commits from `b3b43d3` -> `a3390a7`, plus consolidation documentation and archived Stage 4 patches). The pre-consolidation checkout at `~/ai/gemini/ArcVoice v3.1.0` was left untouched pending Phase 2 owner approval.
+- **Archived Stage 4 patches in Git:** Both draft patches previously stored only in `~/.cache/arcvoice-41/pause-20270101/` (outside Snapper snapshots) are now versioned under [`docs/patches/pause-20270101/`](patches/pause-20270101/) (`continuous-tests.patch` and `continuous-draft.patch`). Both apply cleanly (`git apply --check`) and remain unapplied so `dev/v4.1` builds and passes tests cleanly.
+- **Companion consolidation docs:**
+  - [`docs/DEVELOPMENT_STATUS.md`](DEVELOPMENT_STATUS.md) — verified facts, test results, hypotheses, and open decisions
+  - [`docs/CONSOLIDATION.md`](CONSOLIDATION.md) — GitHub/local tree audit and forensic verdict on `~/Проекты/ArcVoice`
+  - [`docs/MODELS_AND_RUNTIMES.md`](MODELS_AND_RUNTIMES.md) — local and upstream model/runtime inventory
+  - [`docs/CACHE_INVENTORY.md`](CACHE_INVENTORY.md) — A–E cache classification and Phase 2 cleanup plan (awaiting owner approval)
 
 ## Pause checkpoint · 2027-01-01
 
-The last tested source commit is `3977eed`. The baseline evidence is committed in `8e53127`. All 29 defect entries have development verification. No 4.1 feature has shipped. No jobs remain active. The source and test trees match the tested commit.
+The last tested source commit is `3977eed`. The baseline evidence is committed in `8e53127`, followed by pause checkpoint `a3390a7` and the `dev/v4.1` consolidation documentation commits. All 29 defect entries have development verification. No 4.1 feature has shipped. No jobs remain active. The source and test trees match the tested commit.
 
 Two draft tests ran against the baseline. In `watch-missing-red.log`, the controller invoked the simulated capture factory once with an invalid Silero file. In `listen-cpu-red.log`, TinyASR entered `recording:` immediately instead of waiting for speech. The second test stopped at that assertion. Its later clipboard, repeated speech, stop and cancellation assertions have yet to run. Neither test used the physical microphone.
 
-After the owner resumes work, begin with the two tests below. Their local patch applies to this checkout and is excluded from the passing suite. The separate `continuous-draft.patch` contains incomplete configuration and session sketches with unresolved references. Leave it out of builds.
+After the owner resumes work, begin with the two tests below. Their archived patch (`docs/patches/pause-20270101/continuous-tests.patch`, matching `$AV/pause-20270101/continuous-tests.patch`) applies cleanly to this checkout and is excluded from the passing suite. The separate `continuous-draft.patch` contains incomplete configuration and session sketches with unresolved references. Leave it out of builds.
 
 ## Resume in this checkout
 
 **Current feature scope, updated by the owner on 2026-12-31.** Finish continuous listening, full Whisper Large-v3 Live and GigaAM-v3 Live optimization in v4.1.0. [Parakeet TDT 0.6B v3 is planned for v4.2.0](v4.2_features.md). Leave its downloads, implementation and verification for that release. The original four-item scope below describes the earlier transfer only.
 
-Use a fresh Bash shell on the same host. These commands inspect the checkpoint without changing Git state.
+Use a fresh Bash shell on the same host. These commands inspect the canonical `dev/v4.1` checkpoint without changing Git state.
 
 ```bash
-cd '/home/fqu/ai/gemini/ArcVoice v3.1.0'
+cd ~/ai/gemini/ArcVoiceGlobal/BRT-ArcVoice
 git status --short --branch
 git log -9 --oneline
 git log -1 --format='%H %s'
 git remote get-url origin
-source /home/fqu/.cache/arcvoice-41/env
+source ~/.cache/arcvoice-41/env
 ```
 
 To reproduce the two expected failures after resuming, use the isolated environment above. Apply the test patch only once.
 
 ```bash
-git apply --check "$AV/pause-20270101/continuous-tests.patch"
-git apply "$AV/pause-20270101/continuous-tests.patch"
+git apply --check docs/patches/pause-20270101/continuous-tests.patch
+git apply docs/patches/pause-20270101/continuous-tests.patch
 bash "$AV/check" resume-vad --test integration_full_app continuous_listening
 TEST_TINY_MODEL="$SPEECH/tinyasr" TEST_ASR_RU="$V4/audio/ru_sample.wav" \
   bash "$AV/check" resume-listen --test regression_continuous -- --ignored --test-threads=1 --nocapture
