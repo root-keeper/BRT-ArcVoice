@@ -475,20 +475,22 @@ pub fn run_gpu_worker_main(
 
     let init_res: Result<Box<dyn AsrBackend>> = (|| {
         let xdg = XdgPaths::discover();
-        let runtime = discover_runtime(runtime_dir, &xdg).context("OpenVINO runtime not found")?;
         let kind = ModelKind::from_id(model_id)?;
+        let model_dir = crate::model_paths::validate_model_dir(&kind, model_dir)
+            .context("Invalid --model-dir")?;
+        let runtime = discover_runtime(runtime_dir, &xdg).context("OpenVINO runtime not found")?;
         let vad = vad_path
-            .filter(|p| p.is_file())
+            .filter(|p| p.is_file() && !crate::store::is_staging_path(p))
             .and_then(|p| SileroVad::from_file(p).ok().map(Arc::new));
 
         match kind {
             ModelKind::WhisperLargeV3Turbo | ModelKind::WhisperLargeV3 => {
-                let backend = WhisperOpenVinoBackend::load(kind, model_dir, cache_dir, &runtime)?
+                let backend = WhisperOpenVinoBackend::load(kind, &model_dir, cache_dir, &runtime)?
                     .with_vad(vad);
                 Ok(Box::new(backend) as Box<dyn AsrBackend>)
             }
             ModelKind::GigaAmV3E2eRnnt => {
-                let backend = GigaAmOpenVinoBackend::load(model_dir, cache_dir, vad, &runtime)?;
+                let backend = GigaAmOpenVinoBackend::load(&model_dir, cache_dir, vad, &runtime)?;
                 Ok(Box::new(backend) as Box<dyn AsrBackend>)
             }
             ModelKind::TinyAsr { .. } => {

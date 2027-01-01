@@ -88,16 +88,15 @@ fn main() -> Result<()> {
         }
         Some("--precompile") => {
             let model_id = args.get(2).context("missing model id for --precompile")?;
-            let model_dir = flag_value(&args, "--model-dir")
-                .map(PathBuf::from)
-                .context("missing --model-dir")?;
+            let kind = ModelKind::from_id(model_id)?;
+            let model_dir = folder_flag(&args, "--model-dir")?.context("missing --model-dir")?;
+            let model_dir = validate_model_dir(&kind, &model_dir).context("Invalid --model-dir")?;
             let cache_dir = flag_value(&args, "--cache-dir")
                 .map(PathBuf::from)
                 .context("missing --cache-dir")?;
             let runtime_override = folder_flag(&args, "--runtime-dir")?;
             let runtime = require_runtime(runtime_override.as_deref(), &AppConfig::load_from_file(&xdg.config_file()), &xdg)?;
 
-            let kind = ModelKind::from_id(model_id)?;
             match kind {
                 ModelKind::WhisperLargeV3Turbo | ModelKind::WhisperLargeV3 => {
                     let _ = WhisperOpenVinoBackend::load(kind, &model_dir, &cache_dir, &runtime)?;

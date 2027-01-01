@@ -473,3 +473,20 @@ fn pinned_runtime_install_loads_on_gpu() {
             .any(|d| d.to_string().starts_with("GPU"))
     );
 }
+
+#[test]
+fn explicit_and_linked_runtime_staging_paths_are_never_selected() {
+    let temp = tempdir().unwrap();
+    let staging = temp.path().join(".extracting-abcdef");
+    let runtime = staging.join("openvino");
+    let lib = runtime.join("lib");
+    runtime::write_runtime(&lib, &lib);
+    let linked = temp.path().join("import");
+    symlink(&runtime, &linked).unwrap();
+    for dir in [&runtime, &staging, &linked, &lib] {
+        assert!(resolve_runtime_layout(dir).is_none());
+    }
+    let published = temp.path().join("verified");
+    fs::rename(staging, &published).unwrap();
+    assert!(resolve_runtime_layout(&published).is_some());
+}

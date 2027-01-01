@@ -48,7 +48,7 @@ impl RuntimeArtifact<'_> {
 
 use super::downloader::{Unavailable, available_disk_bytes, download_file_resumable};
 use super::{OpLock, archive::extract_staged, managed_folder, verify_file};
-use crate::asr::openvino_rt::resolve_runtime_layout;
+use crate::asr::openvino_rt::direct_layout;
 use anyhow::{Context, ensure};
 use std::fs;
 use std::sync::atomic::Ordering;
@@ -62,7 +62,7 @@ fn unwrapped(stage: &Path) -> Result<PathBuf> {
     );
     let path = dir.path();
     ensure!(
-        resolve_runtime_layout(&path).is_some_and(|rt| rt.root == path),
+        direct_layout(&path).is_some(),
         "invalid OpenVINO runtime layout"
     );
     Ok(path)

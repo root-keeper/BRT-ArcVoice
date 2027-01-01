@@ -28,6 +28,20 @@ use std::sync::atomic::AtomicBool;
 const MARKER_NAME: &str = ".arcvoice";
 const HASH_BUF_SIZE: usize = 1024 * 1024;
 
+/// A complete-looking transfer is still private until its digest and layout
+/// pass verification. Check both the chosen name and the target of an alias.
+pub(crate) fn is_staging_path(path: &Path) -> bool {
+    fn staged(path: &Path) -> bool {
+        path.components().any(|component| {
+            let name = component.as_os_str().as_encoded_bytes();
+            name.ends_with(b".partial")
+                || name.ends_with(b".extracting")
+                || name.starts_with(b".extracting-")
+        })
+    }
+    staged(path) || path.canonicalize().is_ok_and(|target| staged(&target))
+}
+
 /// A single pinned file entry inside a model manifest.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileSpec {
@@ -253,6 +267,7 @@ impl OpLock {
     fn named(root: &Path, key: &str) -> Result<Self> {
         use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
         validate_member_name(key)?;
+        anyhow::ensure!(!is_staging_path(root), "storage inside an unfinished transfer");
         managed_folder(root)?;
         let path = root.join(format!(".{key}.lock"));
         ensure_inside_dir(root, &path)?;

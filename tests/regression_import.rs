@@ -162,3 +162,47 @@ fn badges_follow_engine_state_and_path_updates_preserve_other_settings() {
         Badge::Active
     );
 }
+
+#[test]
+fn explicit_and_linked_unpublished_imports_are_never_selected() {
+    use arc_voice::model_paths::{validate_model_dir, validate_tiny_folder};
+    let temp = tempdir().unwrap();
+    let staged = temp.path().join("model-revision.partial");
+    let linked = temp.path().join("looks-complete");
+    models::whisper(&staged, 4);
+    fs::write(staged.join("test.tzf"), "data").unwrap();
+    fs::write(staged.join("silero_vad.onnx"), "data").unwrap();
+    symlink(&staged, &linked).unwrap();
+    for dir in [staged.as_path(), linked.as_path(), temp.path()] {
+        assert!(validate_model_dir(&ModelKind::WhisperLargeV3Turbo, dir).is_err());
+        assert!(validate_tiny_folder(dir).is_err());
+    }
+    let published = temp.path().join("model-revision");
+    fs::rename(staged, &published).unwrap();
+    assert!(validate_model_dir(&ModelKind::WhisperLargeV3Turbo, &published).is_ok());
+    assert!(validate_tiny_folder(&published).is_ok());
+}
+
+#[test]
+fn gpu_commands_reject_partial_models_before_loading_the_runtime() {
+    let tmp = tempdir().unwrap();
+    let staged = tmp.path().join("gigaam.partial");
+    models::gigaam(&staged);
+    for action in ["--gpu-worker", "--precompile", "--transcribe"] {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_arc-voice"))
+            .env("XDG_CONFIG_HOME", tmp.path())
+            .env("XDG_DATA_HOME", tmp.path())
+            .args([action, "gigaam-v3", "missing.wav", "--model-dir"])
+            .arg(&staged)
+            .arg("--cache-dir")
+            .arg(tmp.path().join("cache"))
+            .arg("--runtime-dir")
+            .arg(tmp.path().join("absent"))
+            .output()
+            .unwrap();
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success());
+        assert!(error.contains("transfer"), "{action}: {error}");
+        assert!(!tmp.path().join("cache").exists());
+    }
+}

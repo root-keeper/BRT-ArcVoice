@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 pub enum ImportError {
     #[error("select an absolute path")]
     Relative,
+    #[error("select a published folder, not a transfer in progress")]
+    Staging,
     #[error("select one model folder")]
     Ambiguous,
     #[error("missing or empty files: {0}")]
@@ -26,6 +28,7 @@ pub enum ImportError {
 
 fn nonempty(path: &Path) -> bool {
     path.metadata().is_ok_and(|m| m.is_file() && m.len() > 0)
+        && (!path.is_symlink() || !store::is_staging_path(path))
 }
 
 fn required(dir: &Path, names: &[&str]) -> Result<(), ImportError> {
@@ -44,6 +47,9 @@ fn required(dir: &Path, names: &[&str]) -> Result<(), ImportError> {
 fn direct(kind: &ModelKind, dir: &Path) -> Result<(), ImportError> {
     if !dir.is_absolute() {
         return Err(ImportError::Relative);
+    }
+    if store::is_staging_path(dir) {
+        return Err(ImportError::Staging);
     }
     match kind {
         ModelKind::WhisperLargeV3Turbo | ModelKind::WhisperLargeV3 => {
@@ -116,7 +122,7 @@ fn children(dir: &Path) -> impl Iterator<Item = PathBuf> {
                 return None;
             }
             let path = entry.path();
-            path.is_dir().then_some(path)
+            (path.is_dir() && !store::is_staging_path(&path)).then_some(path)
         })
 }
 
@@ -126,6 +132,9 @@ fn unwrap_one(
 ) -> Result<PathBuf, ImportError> {
     if !dir.is_absolute() {
         return Err(ImportError::Relative);
+    }
+    if store::is_staging_path(dir) {
+        return Err(ImportError::Staging);
     }
     let Err(original) = validate(dir) else {
         return Ok(dir.to_owned());
@@ -162,7 +171,8 @@ pub fn is_valid_model_dir(kind: &ModelKind, dir: &Path) -> bool {
 }
 
 fn packs_at(dir: &Path) -> Vec<String> {
-    if !dir.is_absolute() || !nonempty(&dir.join("silero_vad.onnx")) {
+    if !dir.is_absolute() || store::is_staging_path(dir) || !nonempty(&dir.join("silero_vad.onnx"))
+    {
         return Vec::new();
     }
     fs::read_dir(dir)
@@ -294,5 +304,5 @@ pub fn find_shared_vad_path(cfg: &AppConfig, xdg: &XdgPaths) -> Option<PathBuf> 
         .chain(per_pack)
         .chain(tiny_dirs(cfg, xdg))
         .map(|d| d.join("silero_vad.onnx"))
-        .find(|p| nonempty(p))
+        .find(|p| nonempty(p) && !store::is_staging_path(p))
 }

@@ -438,6 +438,20 @@ fn staged_fixture(root: &std::path::Path) -> SnapshotManifest {
 }
 
 #[test]
+fn saved_storage_under_an_unpublished_transfer_refuses_all_writes() {
+    let tmp = tempdir().unwrap();
+    for parent in ["upload.partial", ".extracting-123", "old.extracting"] {
+        let root = tmp.path().join(parent).join("models");
+        let manifest = staged_fixture(&root);
+        let result = download_or_repair_snapshot(&root, &manifest, &AtomicBool::new(false), |_| {});
+        assert!(result.is_err(), "published under {parent}");
+        assert!(!managed_dir(&root, &manifest).exists());
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        assert!(partial_dir(&root, &manifest).join("a.bin").exists());
+    }
+}
+
+#[test]
 fn staged_marker_cannot_modify_an_unrelated_hard_link() {
     let dir = tempdir().unwrap();
     let root = dir.path();

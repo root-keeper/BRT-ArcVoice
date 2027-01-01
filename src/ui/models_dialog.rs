@@ -61,6 +61,9 @@ impl Folder {
     }
 
     fn validate(&self, path: &Path, s: &Strings) -> Result<PathBuf, String> {
+        if store::is_staging_path(path) {
+            return Err(s.err_import_staging.to_owned());
+        }
         let result = match self {
             Self::Storage => {
                 if path.is_absolute() {
@@ -86,6 +89,7 @@ impl Folder {
                 format!("{}: decoder_layers={n}", s.err_import_layers)
             }
             ImportError::Relative => s.err_import_absolute.into(),
+            ImportError::Staging => s.err_import_staging.into(),
             ImportError::Ambiguous => s.err_import_ambiguous.into(),
             ImportError::Pack => s.err_invalid_model_dir.into(),
         })

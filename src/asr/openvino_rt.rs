@@ -55,7 +55,7 @@ fn directory_below(root: &Path, relative: &str) -> Option<PathBuf> {
     Some(path)
 }
 
-fn direct_layout(root: &Path) -> Option<OpenVinoRuntimePaths> {
+pub(crate) fn direct_layout(root: &Path) -> Option<OpenVinoRuntimePaths> {
     for subdir in ["runtime/lib/intel64", "lib", ""] {
         let Some(lib_dir) = directory_below(root, subdir) else {
             continue;
@@ -118,7 +118,7 @@ fn search_layout(root: &Path, depth: u8, budget: &mut usize) -> Option<OpenVinoR
 
 /// Accept direct libraries, Intel and compact layouts and up to two version/archive wrappers.
 pub fn resolve_runtime_layout(root: &Path) -> Option<OpenVinoRuntimePaths> {
-    if !root.is_absolute() || !root.is_dir() {
+    if !root.is_absolute() || !root.is_dir() || crate::store::is_staging_path(root) {
         return None;
     }
     let mut budget = 32;
